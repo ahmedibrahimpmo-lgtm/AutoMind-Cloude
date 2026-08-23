@@ -1,0 +1,140 @@
+/**
+ * src/services/tripService.ts
+ * REQ-TRIP-003: Trip ingestion and history.
+ *
+ * Idempotent by construction: tripId = sha256(vehicleToken|clientTripId),
+ * so the offline retry queue can resend a trip forever without creating
+ * duplicates. Every accepted trip is appended to the vehicle's change
+ * feed so other devices can pull it.
+ */
+
+import { createHash } from 'node:crypto';
+
+import type { TripRecord, TripSubmission } from '../domain/trip';
+import type { TripRepository } from '../repositories/platform';
+import { BadRequestError } from '../domain/errors';
+import type { SyncEngineService } from './syncEngineService';
+
+const DTC_PATTERN = /^[PCBU][0-3][0-9A-F]{3}$/;
+export const MAX_TRIP_PAGE = 100;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function optionalNumber(v: unknown, field: string): number | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
+    throw new BadRequestError(`"${field}" must be a non-negative number.`);
+  }
+  return v;
+}
+
+/** Parses an untrusted body into a TripSubmission. Throws 400 on violation. */
+export function parseTripSubmission(body: unknown): TripSubmission {
+  if (!isRecord(body)) throw new BadRequestError('Body must be an object.');
+
+  const clientTripId = body.clientTripId;
+  if (typeof clientTripId !== 'string' || clientTripId.trim().length < 4) {
+    throw new BadRequestError('"clientTripId" is required (min 4 chars).');
+  }
+
+  const startedAt = body.startedAt;
+  const endedAt = body.endedAt;
+  if (typeof startedAt !== 'string' || Number.isNaN(Date.parse(startedAt))) {
+    throw new BadRequestError('"startedAt" must be an ISO timestamp.');
+  }
+  if (typeof endedAt !== 'string' || Number.isNaN(Date.parse(endedAt))) {
+    throw new BadRequestError('"endedAt" must be an ISO timestamp.');
+  }
+  if (Date.parse(endedAt) < Date.parse(startedAt)) {
+    throw new BadRequestError('"endedAt" must not precede "startedAt".');
+  }
+
+  const dtcCodes: string[] = [];
+  if (body.dtcCodes !== undefined) {
+    if (!Array.isArray(body.dtcCodes)) {
+      throw new BadRequestError('"dtcCodes" must be an array.');
+    }
+    for (const raw of body.dtcCodes) {
+      if (typeof raw !== 'string' || !DTC_PATTERN.test(raw.toUpperCase())) {
+        throw new BadRequestError(`Malformed DTC in trip: "${String(raw)}"`);
+      }
+      dtcCodes.push(raw.toUpperCase());
+    }
+  }
+
+  const startOdo = optionalNumber(body.startOdometerKm, 'startOdometerKm');
+  const endOdo = optionalNumber(body.endOdometerKm, 'endOdometerKm');
+  if (startOdo !== null && endOdo !== null && endOdo < startOdo) {
+    throw new BadRequestError('endOdometerKm must not be below startOdometerKm.');
+  }
+
+  return {
+    clientTripId: clientTripId.trim(),
+    startedAt,
+    endedAt,
+    distanceKm: optionalNumber(body.distanceKm, 'distanceKm'),
+    startOdometerKm: startOdo,
+    endOdometerKm: endOdo,
+    maxSpeedKph: optionalNumber(body.maxSpeedKph, 'maxSpeedKph'),
+    avgSpeedKph: optionalNumber(body.avgSpeedKph, 'avgSpeedKph'),
+    dtcCodes,
+  };
+}
+
+export class TripService {
+  constructor(
+    private readonly repo: TripRepository,
+    private readonly sync: SyncEngineService,
+  ) {}
+
+  tripIdFor(vehicleToken: string, clientTripId: string): string {
+    return createHash('sha256')
+      .update(`${vehicleToken}|${clientTripId}`)
+      .digest('hex')
+      .slice(0, 32);
+  }
+
+  /** Returns the stored record and whether it was a fresh insert. */
+  async ingest(
+    vehicleToken: string,
+    submission: TripSubmission,
+  ): Promise<{ trip: TripRecord; duplicate: boolean }> {
+    const tripId = this.tripIdFor(vehicleToken, submission.clientTripId);
+
+    const existing = await this.repo.getTrip(vehicleToken, tripId);
+    if (existing) return { trip: existing, duplicate: true };
+
+    const trip: TripRecord = {
+      ...submission,
+      tripId,
+      vehicleToken,
+      recordedAt: new Date().toISOString(),
+    };
+    await this.repo.saveTrip(trip);
+
+    // Best-effort: a failed feed append must not lose the trip.
+    try {
+      await this.sync.record(vehicleToken, 'STATUS', {
+        event: 'TRIP_RECORDED',
+        tripId,
+        endedAt: trip.endedAt,
+        distanceKm: trip.distanceKm,
+      });
+    } catch {
+      /* trip is already durable */
+    }
+
+    return { trip, duplicate: false };
+  }
+
+  async list(vehicleToken: string, limit: number): Promise<TripRecord[]> {
+    const capped = Math.min(Math.max(limit, 1), MAX_TRIP_PAGE);
+    return this.repo.listTrips(vehicleToken, capped);
+  }
+
+  async get(vehicleToken: string, tripId: string): Promise<TripRecord | null> {
+    return this.repo.getTrip(vehicleToken, tripId);
+  }
+}

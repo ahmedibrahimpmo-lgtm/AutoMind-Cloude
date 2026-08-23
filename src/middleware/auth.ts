@@ -1,0 +1,89 @@
+/**
+ * src/middleware/auth.ts
+ *
+ * REQ-CLOUD-015: The gateway is the security boundary. Firestore rules
+ * deny all client access, so every request must be authenticated here.
+ *
+ *   apikey   - shared bearer secret (simple, real, sufficient for v1)
+ *   firebase - verifies a Firebase Auth ID token
+ *   none     - LOCAL DEV ONLY; refuses to run under NODE_ENV=production
+ */
+
+import type { NextFunction, Request, Response } from 'express';
+import { timingSafeEqual } from 'node:crypto';
+import * as admin from 'firebase-admin';
+
+import type { AppConfig } from '../config';
+
+export class AuthError extends Error {
+  public readonly statusCode = 401;
+  constructor(message: string) {
+    super(message);
+    this.name = 'AuthError';
+  }
+}
+
+/** Constant-time compare so the key cannot be guessed byte-by-byte. */
+function safeEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function bearer(req: Request): string | null {
+  const header = req.header('authorization');
+  if (!header) return null;
+  const parts = header.split(' ');
+  const scheme = parts[0];
+  const token = parts[1];
+  if (!scheme || scheme.toLowerCase() !== 'bearer' || !token) return null;
+  return token;
+}
+
+export function createAuthMiddleware(config: AppConfig) {
+  if (config.authMode === 'none' && process.env.NODE_ENV === 'production') {
+    throw new Error('AUTH_MODE=none is forbidden in production.');
+  }
+
+  return async function auth(
+    req: Request,
+    _res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      if (config.authMode === 'none') {
+        req.authKind = 'dev';
+        next();
+        return;
+      }
+
+      const token = bearer(req);
+      if (!token) throw new AuthError('Missing bearer token.');
+
+      if (config.authMode === 'apikey') {
+        // REQ-ADMIN-001: two distinct credentials, two distinct role sets.
+        if (config.apiKey && safeEquals(token, config.apiKey)) {
+          req.authKind = 'apikey';
+          next();
+          return;
+        }
+        if (config.adminApiKey && safeEquals(token, config.adminApiKey)) {
+          req.authKind = 'adminkey';
+          next();
+          return;
+        }
+        throw new AuthError('Invalid API key.');
+      }
+
+      // firebase mode
+      if (admin.apps.length === 0) admin.initializeApp();
+      const decoded = await admin.auth().verifyIdToken(token);
+      req.uid = decoded.uid;
+      req.authKind = 'firebase';
+      next();
+    } catch (err) {
+      next(err instanceof AuthError ? err : new AuthError('Unauthorized.'));
+    }
+  };
+}

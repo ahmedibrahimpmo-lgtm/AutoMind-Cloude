@@ -1,0 +1,59 @@
+# render.yaml
+# Free deployment blueprint for Render (no credit card required).
+#
+# Why this exists: Firebase Cloud Functions requires the paid Blaze plan.
+# This runs the SAME Express app (`createApp()`) on a free host instead, so
+# the mobile app can be tested against a real public HTTPS URL first.
+#
+# Nothing about the app changes. Only the base URL differs.
+
+services:
+  - type: web
+    name: automind-cloud
+    runtime: node
+    plan: free
+    region: frankfurt          # closest free region to Cairo
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+
+    envVars:
+      # NOT 'production'. The config layer deliberately refuses to run the
+      # in-memory store under NODE_ENV=production, because data would be
+      # lost on restart. This deployment IS a throwaway test environment,
+      # so it declares itself honestly as staging rather than lying about
+      # being production to get past the guard.
+      - key: NODE_ENV
+        value: staging
+
+      # In-memory store: zero credentials, zero setup, instant deploy.
+      # TRADE-OFF: all data is lost when the service restarts or spins down
+      # (free tier sleeps after 15 min idle). That is fine for verifying the
+      # app-to-cloud connection; switch to Firestore when you want the data
+      # to persist. See FREE_DEPLOY.md.
+      - key: STORAGE_DRIVER
+        value: memory
+
+      # Real bearer-token auth, same as the eventual Firebase deployment,
+      # so the app's auth code is exercised for real.
+      - key: AUTH_MODE
+        value: apikey
+
+      # Push delivery logs to the console instead of calling FCM (no FCM
+      # credentials on this host). Notification text still appears in logs.
+      - key: NOTIFICATION_TRANSPORT
+        value: console
+
+      - key: ALLOW_UNREGISTERED_VEHICLE_TOKENS
+        value: "true"
+
+      - key: AI_ENRICHMENT_ENABLED
+        value: "false"
+
+      # Set these two in the Render dashboard, NOT here — a key committed to
+      # a repo is a leaked key. Render will prompt for any envVar marked
+      # sync:false on first deploy.
+      - key: AUTOMIND_API_KEY
+        sync: false
+      - key: ADMIN_API_KEY
+        sync: false

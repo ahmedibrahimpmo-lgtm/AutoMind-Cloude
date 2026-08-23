@@ -1,0 +1,14 @@
+node_modules/
+dist/
+
+# Firebase env files: .env.local holds emulator credentials, and any
+# .env.<project-id> would hold real ones. Never commit either.
+.env.local
+.env.*.local
+.env
+
+# Firebase local state
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

@@ -1,0 +1,144 @@
+/**
+ * src/repositories/platform.ts
+ *
+ * REQ-CLOUD-002 (extended): Repository contracts for the platform
+ * modules. Services depend on these interfaces only. firebase-admin is
+ * imported by exactly one implementation file.
+ *
+ * Collection layout (Firestore):
+ *   users/{uid}
+ *   users/{uid}/devices/{tokenHash}
+ *   users/{uid}/notifications/{id}
+ *   vehicleRegistry/{vehicleId}
+ *   vehicleTokens/{token}              -> { vehicleId, ownerUid, revokedAt }
+ *   vehicles/{vehicleToken}            -> pre-existing state doc
+ *   vehicles/{vehicleToken}/changes/{seq}
+ *   platformConfig/ota
+ */
+
+import type { DeviceTokenRecord, UserRecord, UserPatch } from '../domain/user';
+import type { Role } from '../domain/principal';
+import type {
+  VehicleRecord,
+  VehicleTokenRecord,
+} from '../domain/vehicle';
+import type { NotificationRecord } from '../domain/notification';
+import type { OtaConfig } from '../domain/config';
+import type { ChangeEntry } from '../domain/sync';
+import type { TripRecord } from '../domain/trip';
+import type { ServiceRecord } from '../domain/maintenance';
+import type { CohortStats, FaultBucket } from '../domain/cohort';
+import type {
+  Organization, Fleet, Membership, FleetVehicle,
+} from '../domain/organization';
+
+export interface UserRepository {
+  getUser(uid: string): Promise<UserRecord | null>;
+  createUser(user: UserRecord): Promise<void>;
+  updateUser(uid: string, patch: UserPatch): Promise<UserRecord>;
+  setRoles(uid: string, roles: readonly Role[]): Promise<void>;
+
+  addDeviceToken(uid: string, device: DeviceTokenRecord): Promise<void>;
+  listDeviceTokens(uid: string): Promise<DeviceTokenRecord[]>;
+  removeDeviceToken(uid: string, token: string): Promise<void>;
+}
+
+export interface VehicleRepository {
+  createVehicle(vehicle: VehicleRecord): Promise<void>;
+  getVehicle(vehicleId: string): Promise<VehicleRecord | null>;
+  listVehiclesByOwner(ownerUid: string): Promise<VehicleRecord[]>;
+  deleteVehicle(vehicleId: string): Promise<void>;
+
+  saveVehicleToken(record: VehicleTokenRecord): Promise<void>;
+  resolveVehicleToken(token: string): Promise<VehicleTokenRecord | null>;
+  listVehicleTokens(vehicleId: string): Promise<VehicleTokenRecord[]>;
+  revokeVehicleToken(token: string, at: string): Promise<void>;
+
+  /** REQ-STATUS-011: liveness ping from the gateway. */
+  touchHeartbeat(vehicleToken: string, at: string): Promise<void>;
+  getHeartbeat(vehicleToken: string): Promise<string | null>;
+}
+
+export interface ChangeFeedRepository {
+  /** Assigns the next monotonic seq atomically and returns the entry. */
+  appendChange(
+    vehicleToken: string,
+    change: Omit<ChangeEntry, 'seq'>,
+  ): Promise<ChangeEntry>;
+
+  listChanges(
+    vehicleToken: string,
+    sinceSeq: number,
+    limit: number,
+  ): Promise<ChangeEntry[]>;
+}
+
+export interface NotificationRepository {
+  saveNotification(record: NotificationRecord): Promise<void>;
+  listNotifications(uid: string, limit: number): Promise<NotificationRecord[]>;
+  markNotificationRead(uid: string, id: string, at: string): Promise<void>;
+}
+
+export interface ConfigRepository {
+  /** null when no override document exists; caller falls back to defaults. */
+  getOtaConfig(): Promise<OtaConfig | null>;
+  putOtaConfig(config: OtaConfig): Promise<void>;
+}
+
+export interface TripRepository {
+  /** set() by tripId: retried uploads overwrite, never duplicate. */
+  saveTrip(trip: TripRecord): Promise<void>;
+  getTrip(vehicleToken: string, tripId: string): Promise<TripRecord | null>;
+  listTrips(vehicleToken: string, limit: number): Promise<TripRecord[]>;
+}
+
+export interface MaintenanceRepository {
+  saveServiceRecord(record: ServiceRecord): Promise<void>;
+  listServiceRecords(vehicleId: string, limit: number): Promise<ServiceRecord[]>;
+}
+
+export interface CohortRepository {
+  getCohortStats(cohortId: string): Promise<CohortStats | null>;
+  incrementCohortVehicles(cohortId: string): Promise<void>;
+  /** One atomic aggregate update per committed diagnostic. */
+  recordCohortDiagnostic(
+    cohortId: string,
+    codes: readonly string[],
+    criticalCount: number,
+    bucket: FaultBucket,
+  ): Promise<void>;
+}
+
+export interface OrganizationRepository {
+  createOrganization(org: Organization): Promise<void>;
+  getOrganization(orgId: string): Promise<Organization | null>;
+
+  createFleet(fleet: Fleet): Promise<void>;
+  getFleet(fleetId: string): Promise<Fleet | null>;
+  listFleets(orgId: string): Promise<Fleet[]>;
+
+  putMembership(m: Membership): Promise<void>;
+  getMembership(orgId: string, uid: string): Promise<Membership | null>;
+  listMemberships(orgId: string): Promise<Membership[]>;
+  removeMembership(orgId: string, uid: string): Promise<void>;
+  /** All orgs a user belongs to (for "my organizations"). */
+  listMembershipsForUser(uid: string): Promise<Membership[]>;
+
+  addFleetVehicle(fv: FleetVehicle): Promise<void>;
+  removeFleetVehicle(fleetId: string, vehicleId: string): Promise<void>;
+  listFleetVehicles(fleetId: string): Promise<FleetVehicle[]>;
+  /** The fleet a vehicle belongs to, if any (for access checks). */
+  getVehicleFleet(vehicleId: string): Promise<FleetVehicle | null>;
+}
+
+/** The composite every service graph is wired against. */
+export interface PlatformRepository
+  extends UserRepository,
+    VehicleRepository,
+    ChangeFeedRepository,
+    NotificationRepository,
+    ConfigRepository,
+    TripRepository,
+    MaintenanceRepository,
+    CohortRepository,
+    OrganizationRepository {}

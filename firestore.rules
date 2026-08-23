@@ -1,0 +1,14 @@
+rules_version = '2';
+// REQ-CLOUD-010: The mobile app NEVER touches Firestore directly.
+// Every read and write flows through the API Gateway using the Admin SDK,
+// which bypasses these rules. Client access is therefore denied outright.
+//
+// This is what makes "Do not connect the UI directly to Firebase" an
+// enforced invariant rather than a convention.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
