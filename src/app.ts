@@ -85,6 +85,8 @@ import { buildHealthRouter } from './routes/health';
 import { OrganizationService } from './services/organizationService';
 import { FleetHealthService } from './services/fleetHealthService';
 import { buildOrganizationRouter } from './routes/organizations';
+import { DiagnosticRecordService } from './services/diagnosticRecordService';
+import { buildDiagnosticsRouter } from './routes/diagnostics';
 import { Logger } from './platform/logger';
 import { IntrusionDetector, RateLimiter } from './platform/security';
 import { createIntrusionGuard, createRateLimit } from './middleware/security';
@@ -239,6 +241,9 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   const scorer = new HealthScoreService();
   const advisor = new DriverAdvisorService();
 
+  // ---- module 16: multi-tenant diagnostics ingestion (Uber/InDrive/DiDi/Personal) ----
+  const diagnosticRecords = new DiagnosticRecordService();
+
   // ---- module 15: fleet operator / multi-tenancy (the Uber case) ----
   const organizations = new OrganizationService(platformRepo, platformRepo);
   const fleetHealth = new FleetHealthService(
@@ -323,6 +328,7 @@ export function createApp(config: AppConfig = loadConfig()): Express {
     }),
   );
   app.use(buildOrganizationRouter({ orgs: organizations, fleetHealth }));
+  app.use(buildDiagnosticsRouter({ diagnostics: diagnosticRecords }));
   app.use(buildMaintenanceRouter({ vehicles, maintenance }));
   app.use(platformRouter);
   app.use(adminRouter);
