@@ -17,6 +17,7 @@ import type { AutoMindRepository } from '../repositories/types';
 import type { AuthService } from '../services/authService';
 import { requirePrincipal } from '../middleware/principal';
 import { KNOWLEDGE_BASE_SIZE } from '../knowledge/knowledgeBase';
+import { adviseObservations, parseObservations } from '../services/observationAdvisor';
 
 class BadRequest extends Error {
   public readonly statusCode = 400;
@@ -63,7 +64,15 @@ export function buildRouter(deps: RouteDeps): Router {
       const principal = requirePrincipal(req);
       await deps.auth.assertVehicleAccess(principal, envelope.vehicle.token);
       const result = await deps.diagnosis.analyze(envelope);
-      res.status(200).json(result);
+      // REQ-OBS-001: optional gateway observations (pending / permanent
+      // codes, freeze frame, misfire per cylinder, readiness) become
+      // expert findings. Absent or malformed observations change nothing.
+      const body: unknown = req.body;
+      const observations = parseObservations(
+        isRecord(body) && isRecord(body.payload) ? body.payload.observations : undefined,
+      );
+      const findings = adviseObservations(observations, envelope.payload.dtcCodes);
+      res.status(200).json(findings.length > 0 ? { ...result, findings } : result);
     }),
   );
 

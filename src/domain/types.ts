@@ -60,6 +60,17 @@ export interface DiagnoseResponse {
    * decoder (which reads `status` + `reports`) is unaffected.
    */
   readonly analysis?: CanPathAnalysis;
+  /**
+   * REQ-OBS-001: expert findings from payload.observations (pending /
+   * permanent codes, freeze frame, misfire per cylinder, readiness).
+   * Present only when the gateway sent observations that yield advice.
+   */
+  readonly findings?: ReadonlyArray<{
+    readonly kind: string;
+    readonly severity: 'info' | 'warning' | 'critical';
+    readonly titleAr: string;
+    readonly detailAr: string;
+  }>;
 }
 
 /** POST /v1/sync/batch item + ack. */
