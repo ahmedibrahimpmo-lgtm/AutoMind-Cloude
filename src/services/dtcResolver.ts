@@ -2,7 +2,8 @@
  * src/services/dtcResolver.ts
  * REQ-PACK-007: Vehicle-scoped resolution chain.
  *
- *   mitsubishi.lancer.2008-2016  ->  generic.sae-j2012  ->  structural decode
+ *   mitsubishi.lancer.2008-2016  ->  generic.sae-j2012  ->  arabic overlay
+ *     ->  community generic  ->  community manufacturer  ->  structural decode
  *
  * The phone is untouched by any of this. It sends an opaque code and an
  * opaque token. The cloud maps token -> vehicle -> profile -> packs.
@@ -15,6 +16,15 @@ import { DEFAULT_PROFILE } from '../knowledge/vehicleProfiles';
 import { decodeStructure, describeInferred } from '../knowledge/saeDecoder';
 import { moduleForCode } from '../knowledge/causalGraph';
 import type { PackRegistry } from '../knowledge/packs/registry';
+
+/**
+ * REQ-PACK-016: appended to the Arabic text of a brandless hint so the
+ * driver is never shown it as an authoritative, brand-confirmed diagnosis.
+ * The phone does not render `brandVerified`, so the caveat travels in the
+ * text itself.
+ */
+const HINT_CAVEAT_AR =
+  'هذا الوصف إرشادي وغير مؤكد لماركة سيارتك؛ راجع دليل الصيانة أو فنياً معتمداً.';
 
 export interface ResolvedDtc {
   readonly code: string;
@@ -84,16 +94,25 @@ export class DtcResolver {
       const text = describeInferred(code, structure);
 
       // If we have a brandless hint AND a structural decode, merge: use the
-      // hint's English description for extra context, but keep the honest
+      // hint's own text for extra context, but keep the honest
       // "not brand-verified" framing and null severity.
+      //
+      // REQ-PACK-016: a hint that carries ARABIC text keeps it. Previously
+      // this merge replaced the hint's Arabic with the generic structural
+      // sentence, so a manufacturer-range code with a real Arabic name
+      // reached the driver as English-only. The structural recommended
+      // action is still used, because a hint has none of its own.
       if (hint) {
         return {
           code,
           packId: hint.packId,
           inferred: true,
           definition: {
-            titleAr: null,
-            descriptionAr: text.descriptionAr,
+            titleAr: hint.definition.titleAr ?? null,
+            descriptionAr:
+              hint.definition.descriptionAr === null
+                ? text.descriptionAr
+                : `${hint.definition.descriptionAr}. ${HINT_CAVEAT_AR}`,
             descriptionEn: hint.definition.descriptionEn ?? null,
             severity: null,
             recommendedActionAr: text.recommendedActionAr,

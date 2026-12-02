@@ -79,6 +79,31 @@ malformed causal edges. Nothing is coerced.
 
 ---
 
+## The Arabic overlay (`automind.arabic-core.v1`)
+
+A fourth pack sits between the curated 71 and the community tiers. It
+carries the maintainer's **Arabic text for ~2,070 codes** (from
+`Fault Codes.xlsx`) that the community tiers only had in English.
+
+| | |
+| --- | --- |
+| Position | after `generic.sae-j2012`, before `community.core.generic.v1` |
+| Severity | **always null.** The workbook has none and none is invented, so the phone still shows `severityKnown: false` |
+| `brandVerified` | copied from the community pack's own classification: generic → `true`, manufacturer / unknown → `false` |
+| Codes defined two ways | the B13xx airbag block appears twice in the workbook with different definitions; **both are kept**, joined as "… (أو حسب الماركة: …)", as a hint |
+| New to the cloud | `B1101`, `B1102`, `B1111`, `B1112`, `P1552`, `P1553`, `P1665` |
+| Provenance | `public-standard`, `verifiedAt: null` (same honesty as the curated pack) |
+
+**A brandless hint keeps its Arabic (REQ-PACK-016).** The resolver used to
+replace a manufacturer-range hint's text with the generic structural
+sentence, so those codes reached the driver in English. It now keeps the
+hint's Arabic and appends one line saying the description is indicative and
+not confirmed for the driver's make. The phone does not render
+`brandVerified`, so the caveat travels in the text itself.
+
+Priority is now: curated 71 → Arabic overlay → community generic →
+community manufacturer → structural decode.
+
 ## The three-tier trust model (community pack integrated)
 
 The community core pack (`dtc-core-pack-v1.json`, 4,654 codes) is loaded at
@@ -116,7 +141,7 @@ Rules the resolver enforces (REQ-PACK-012/013):
 - **Curated beats community for the same code.** Our 71 keep their Arabic
   and causal edges; the community import fills the gaps around them.
 
-Verified live: `/healthz` reports **4,660 distinct codes** across 3 packs.
+Verified live: `/healthz` reports **4,667 distinct codes** across 4 packs (4,660 before the Arabic overlay added seven).
 
 ### Promoting a community code to authoritative
 

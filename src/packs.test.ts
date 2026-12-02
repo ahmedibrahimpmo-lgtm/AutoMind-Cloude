@@ -204,6 +204,7 @@ test('a missing pack is reported by name, not silently ignored', () => {
   assert.deepEqual(availability.used, [GENERIC_PACK_ID]);
   assert.deepEqual(availability.missing, [
     'mitsubishi.lancer.2008-2016',
+    ARABIC_PACK_ID,
     'community.core.generic.v1',
     'community.core.manufacturer.v1',
   ]);
@@ -422,4 +423,148 @@ test('open-source license is allowed in production (unlike unverified)', () => {
   // open-source is permitted; it just carries no severity and is unreviewed
   prod.register(imported.generic);
   assert.ok(prod.has(COMMUNITY_GENERIC_PACK_ID));
+});
+
+// ---------------- Arabic overlay pack (REQ-PACK-015/016) ----------------
+//
+// These tests load the REAL shipped file (dist/knowledge/packs/data), not a
+// fixture, because the point is to prove the data and the chain together.
+
+import * as nodePath from 'node:path';
+import * as nodeFs from 'node:fs';
+import * as nodeOs from 'node:os';
+import { ARABIC_PACK_ID, loadArabicPack } from './knowledge/packs/arabicPack';
+import { summarizeRegistry } from './knowledge/packs/registry';
+
+const PACK_DATA_DIR = nodePath.join(__dirname, 'knowledge', 'packs', 'data');
+
+/** Production-shaped registry: curated + Arabic overlay + community tiers. */
+function fullRegistry(isProduction: boolean): PackRegistry {
+  const registry = new PackRegistry(isProduction);
+  registry.register(GENERIC_PACK);
+  registry.register(loadArabicPack(PACK_DATA_DIR));
+  const community = importCommunityPack(
+    JSON.parse(
+      nodeFs.readFileSync(
+        nodePath.join(PACK_DATA_DIR, 'dtc-core-pack-v1.json'),
+        'utf8',
+      ),
+    ),
+  );
+  registry.register(community.generic);
+  registry.register(community.manufacturer);
+  return registry;
+}
+
+test('arabic pack: loads through the strict loader and never carries a severity', () => {
+  const pack = loadArabicPack(PACK_DATA_DIR);
+  assert.equal(pack.packId, ARABIC_PACK_ID);
+  const defs = Object.values(pack.entries);
+  assert.ok(defs.length > 2000, `expected >2000 codes, got ${defs.length}`);
+  assert.ok(defs.every((d) => d.severity === null), 'severity must never be invented');
+  assert.ok(defs.every((d) => d.titleAr && d.descriptionAr), 'every entry has Arabic');
+  assert.equal(pack.provenance.verifiedAt, null, 'unreviewed stays unreviewed');
+});
+
+test('arabic pack: source garbling and layout artefacts are gone', () => {
+  const pack = loadArabicPack(PACK_DATA_DIR);
+  for (const [code, d] of Object.entries(pack.entries)) {
+    assert.ok(!d.titleAr!.includes('\\'), `${code} still has a backslash`);
+    assert.ok(!(d.descriptionEn ?? '').includes('¡'), `${code} has mojibake`);
+  }
+});
+
+test('arabic pack: registers in production (license is not unverified)', () => {
+  assert.doesNotThrow(() => fullRegistry(true));
+});
+
+test('arabic pack: both profiles resolve it after curated and before community', () => {
+  for (const p of [DEFAULT_PROFILE, profileFor({ make: 'Mitsubishi', model: 'Lancer', year: 2011 })]) {
+    const ids = p.dtcPackIds;
+    const curated = ids.indexOf(GENERIC_PACK_ID);
+    const arabic = ids.indexOf(ARABIC_PACK_ID);
+    const community = ids.indexOf(COMMUNITY_GENERIC_PACK_ID);
+    assert.ok(curated >= 0 && arabic > curated && community > arabic, p.profileId);
+  }
+});
+
+test('arabic pack: loader rejects a file whose packId drifts from the profiles', () => {
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'arpack-'));
+  const real = JSON.parse(
+    nodeFs.readFileSync(nodePath.join(PACK_DATA_DIR, 'arabic-dtc-pack-v1.json'), 'utf8'),
+  );
+  real.packId = 'something.else';
+  nodeFs.writeFileSync(nodePath.join(dir, 'arabic-dtc-pack-v1.json'), JSON.stringify(real));
+  assert.throws(() => loadArabicPack(dir), /expected "automind.arabic-core.v1"/);
+});
+
+test('resolver: curated 71 still beat the Arabic overlay (severity + causal edges kept)', () => {
+  const resolver = new DtcResolver(fullRegistry(false));
+  const r = resolver.resolve('P0301', DEFAULT_PROFILE);
+  assert.equal(r.packId, GENERIC_PACK_ID);
+  assert.notEqual(r.definition.severity, null);
+});
+
+test('resolver: a generic code now gets Arabic text but stays severity-unknown', () => {
+  const resolver = new DtcResolver(fullRegistry(false));
+  // P0910 is not among the curated 71, so the overlay is the first to answer.
+  const r = resolver.resolve('P0910', DEFAULT_PROFILE);
+  assert.equal(r.packId, ARABIC_PACK_ID);
+  assert.equal(r.inferred, false);
+  assert.equal(r.definition.brandVerified, true);
+  assert.equal(r.definition.severity, null);
+  assert.equal(severityKnown(r.definition), false);
+  assert.match(r.definition.titleAr!, /[؀-ۿ]/);
+});
+
+test('resolver: the seven codes the cloud never had now resolve', () => {
+  const resolver = new DtcResolver(fullRegistry(false));
+  for (const code of ['B1101', 'B1102', 'B1111', 'B1112', 'P1552', 'P1553', 'P1665']) {
+    const r = resolver.resolve(code, DEFAULT_PROFILE);
+    assert.equal(r.packId, ARABIC_PACK_ID, code);
+    assert.match(r.definition.titleAr!, /[؀-ۿ]/, code);
+  }
+});
+
+test('resolver: a brandless hint keeps its Arabic AND stays a flagged hint (REQ-PACK-016)', () => {
+  const resolver = new DtcResolver(fullRegistry(false));
+  const r = resolver.resolve('P1552', DEFAULT_PROFILE);
+  assert.equal(r.inferred, true, 'still a hint, not a diagnosis');
+  assert.equal(r.definition.brandVerified, false);
+  assert.equal(r.definition.severity, null);
+  // Arabic title from the pack, not the generic structural sentence.
+  assert.match(r.definition.titleAr!, /حساس رفع الدورة/);
+  // And the driver is told it is not brand-confirmed.
+  assert.match(r.definition.descriptionAr!, /غير مؤكد لماركة سيارتك/);
+});
+
+test('resolver: a hint with NO Arabic still gets the structural text (behaviour unchanged)', () => {
+  const resolver = new DtcResolver(fullRegistry(false));
+  // B1200 is a community manufacturer hint with English only and is not in the Arabic pack.
+  const r = resolver.resolve('B1200', DEFAULT_PROFILE);
+  assert.equal(r.inferred, true);
+  assert.equal(r.definition.titleAr, null);
+  assert.match(r.definition.descriptionAr!, /غير مُدرج بعد/);
+});
+
+test('arabic pack: a code defined two ways keeps both, as a hint', () => {
+  const resolver = new DtcResolver(fullRegistry(false));
+  const r = resolver.resolve('B1346', DEFAULT_PROFILE);
+  assert.equal(r.definition.brandVerified, false);
+  assert.match(r.definition.titleAr!, /أو حسب الماركة/);
+});
+
+test('registry: coverage grew by exactly the seven new codes', () => {
+  const before = new PackRegistry(false);
+  before.register(GENERIC_PACK);
+  const c = importCommunityPack(
+    JSON.parse(nodeFs.readFileSync(nodePath.join(PACK_DATA_DIR, 'dtc-core-pack-v1.json'), 'utf8')),
+  );
+  before.register(c.generic);
+  before.register(c.manufacturer);
+  const after = fullRegistry(false);
+  assert.equal(
+    summarizeRegistry(after).totalCodes - summarizeRegistry(before).totalCodes,
+    7,
+  );
 });

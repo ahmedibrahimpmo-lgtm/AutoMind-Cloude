@@ -64,6 +64,7 @@ import {
 import { KNOWLEDGE_BASE_SIZE } from './knowledge/knowledgeBase';
 import { PackRegistry, summarizeRegistry } from './knowledge/packs/registry';
 import { GENERIC_PACK } from './knowledge/packs/genericPack';
+import { loadArabicPack } from './knowledge/packs/arabicPack';
 import {
   importCommunityPack,
   COMMUNITY_GENERIC_PACK_ID,
@@ -100,8 +101,9 @@ import { createRequestLog } from './middleware/requestLog';
  * same code, because our 71 have authored Arabic and curated causal edges.
  *
  *   1. generic.sae-j2012          our 71, Arabic + causal edges
- *   2. community.core.generic     ~2066 python-OBD codes, English, no severity
- *   3. community.core.manufacturer ~2588 brandless hints, structural only
+ *   2. automind.arabic-core.v1    ~2070 codes, maintainer's Arabic, no severity
+ *   3. community.core.generic     ~2066 python-OBD codes, English, no severity
+ *   4. community.core.manufacturer ~2588 brandless hints, structural only
  *
  * A licensed brand pack, when acquired, is registered ABOVE all of these:
  *   registry.register(loadPackFromJson(JSON.parse(fs.readFileSync(...))));
@@ -112,10 +114,26 @@ function createPackRegistry(): PackRegistry {
   // 1. Curated in-house pack (highest priority for its 71 codes).
   registry.register(GENERIC_PACK);
 
-  // 2 + 3. Community core pack, split into generic + manufacturer tiers.
+  // 2. Arabic overlay: Arabic text for ~2,070 codes the community tiers
+  // only have in English. Registered BEFORE the community tiers because
+  // registration order is documentation; the resolution order itself is
+  // each vehicle profile's dtcPackIds.
+  const dataDir = path.join(__dirname, 'knowledge', 'packs', 'data');
+  try {
+    const arabic = loadArabicPack(dataDir);
+    registry.register(arabic);
+    console.log(
+      `[packs] arabic overlay loaded: ${Object.keys(arabic.entries).length} codes`,
+    );
+  } catch (err) {
+    // Degradation, not a crash: drivers get English text for these codes.
+    console.warn('[packs] arabic overlay NOT loaded:', (err as Error).message);
+  }
+
+  // 3 + 4. Community core pack, split into generic + manufacturer tiers.
   try {
     const raw = fs.readFileSync(
-      path.join(__dirname, 'knowledge', 'packs', 'data', 'dtc-core-pack-v1.json'),
+      path.join(dataDir, 'dtc-core-pack-v1.json'),
       'utf8',
     );
     const imported = importCommunityPack(JSON.parse(raw));

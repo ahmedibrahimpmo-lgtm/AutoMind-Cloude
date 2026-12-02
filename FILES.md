@@ -103,10 +103,12 @@ Stored per diagnostic in `firestoreRepository.ts` (vehicles/{token}/diagnostics)
 | `src/knowledge/packs/registry.ts` | pack registry, strict JSON loader, provenance enforcement |
 | `src/knowledge/packs/genericPack.ts` | projection of the 71 into the pack format |
 | `src/knowledge/packs/communityPackImporter.ts` | imports dtc-core-pack-v1.json → generic + manufacturer tiers |
+| `src/knowledge/packs/arabicPack.ts` | loads the Arabic overlay pack through the strict loader; owns `ARABIC_PACK_ID` |
+| `src/knowledge/packs/data/arabic-dtc-pack-v1.json` | the maintainer's Arabic text for ~2,070 codes (data, not code); severity always null |
 | `src/knowledge/packs/data/dtc-core-pack-v1.json` | the uploaded 4,654-code community pack (data, not code) |
 | `src/domain/dtcPack.ts` | pack/definition/provenance types + CAN analysis result types |
 | `src/domain/canTopology.ts` | CAN module dependency graph + transitive propagation |
-| `src/services/dtcResolver.ts` | vehicle-scoped resolution chain (curated → community → structural) |
+| `src/services/dtcResolver.ts` | vehicle-scoped resolution chain (curated → Arabic overlay → community → structural); a brandless hint keeps its Arabic and carries a not-brand-confirmed caveat |
 | `src/services/canPathAnalyzer.ts` | root cause vs symptom, offline modules, bus propagation |
 
 ### Cross-cutting platform modules
@@ -129,8 +131,8 @@ Design invariant: an org sits ABOVE the owner model. A car keeps one owner + tok
 | File | Covers |
 | --- | --- |
 | `src/platform.test.ts` | ownership gate, rules engine (11) |
-| `src/packs.test.ts` | pack loading, provenance enforcement, resolution precedence, CAN analysis, community import (29) |
+| `src/packs.test.ts` | pack loading, provenance enforcement, resolution precedence, CAN analysis, community import, Arabic overlay against the real shipped file (41) |
 | `src/ecosystem.test.ts` | trip idempotency + validation + feed, maintenance due math, rate limiter, IDS, health cap, cohort self-exclusion |
 | `src/organizations.test.ts` | org lifecycle, scoped membership, fleet read/write gates, one-fleet-per-vehicle, role permissions (9) |
 
-**63/63 passing.** Docs: `README.md` (run/deploy) · `ARCHITECTURE.md` (10 platform modules) · `PACKS.md` (three-tier DTC trust model) · this file.
+**75/75 passing.** Docs: `README.md` (run/deploy) · `ARCHITECTURE.md` (10 platform modules) · `PACKS.md` (three-tier DTC trust model) · this file.

@@ -16,6 +16,7 @@ import {
   type CanModule,
 } from '../domain/canTopology';
 import { GENERIC_PACK_ID } from './packs/genericPack';
+import { ARABIC_PACK_ID } from './packs/arabicPack';
 
 export interface VehicleProfile {
   readonly profileId: string;
@@ -45,9 +46,11 @@ export const DEFAULT_PROFILE: VehicleProfile = Object.freeze({
   yearTo: 2100,
   topology: DEFAULT_OBD2_TOPOLOGY,
   topologySource: 'default-obd2',
-  // Curated pack first, then the community generic and manufacturer tiers.
+  // Curated pack first, then the Arabic overlay, then the community
+  // generic and manufacturer tiers.
   dtcPackIds: [
     GENERIC_PACK_ID,
+    ARABIC_PACK_ID,
     'community.core.generic.v1',
     'community.core.manufacturer.v1',
   ],
@@ -77,6 +80,7 @@ const PROFILES: readonly VehicleProfile[] = Object.freeze([
     dtcPackIds: [
       'mitsubishi.lancer.2008-2016',
       GENERIC_PACK_ID,
+      ARABIC_PACK_ID,
       'community.core.generic.v1',
       'community.core.manufacturer.v1',
     ],
