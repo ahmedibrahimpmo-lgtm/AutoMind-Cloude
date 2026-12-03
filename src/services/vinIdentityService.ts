@@ -68,16 +68,39 @@ const WMI: Readonly<Record<string, string>> = {
   JHM: 'Honda', SHH: 'Honda', JM1: 'Mazda',
   WBA: 'BMW', WDD: 'Mercedes-Benz', WDB: 'Mercedes-Benz', WAU: 'Audi',
   VSS: 'Seat', LVV: 'Chery', LB3: 'Geely', LSJ: 'MG', LGX: 'BYD',
+  JSA: 'Suzuki', LNN: 'Chery', LVT: 'Jetour', LGW: 'Haval', LS6: 'Changan',
+  LFB: 'Hongqi', LSK: 'Maxus', LK6: 'Wuling', L6T: 'Geely', NM4: 'Fiat',
+  NM0: 'Ford', LFV: 'Volkswagen', LSV: 'Volkswagen', MMT: 'Mitsubishi',
+  MNT: 'Nissan', VNK: 'Toyota', WDC: 'Mercedes-Benz', W1K: 'Mercedes-Benz',
 };
+
+/**
+ * Makers whose VINs carry no model year at position 10 (a fixed or
+ * internal code there): Renault, Dacia, Fiat Italy. No year is better
+ * than a wrong one; the driver is asked instead.
+ */
+const NO_YEAR_CODE = new Set(['VF1', 'UU1', 'ZFA']);
 
 const YEAR_CODES = 'ABCDEFGHJKLMNPRSTVWXY123456789';
 
-export function modelYearOf(vin: string): number | undefined {
+/**
+ * Model year from position 10 on its 30-year cycle.
+ * North America: position 7 alphabetic => 2010-2039, numeric => 1980-2009.
+ * Elsewhere position 7 says nothing about the cycle, so the most recent
+ * cycle that is not in the future is taken (OBD-II cars are 1996+).
+ */
+export function modelYearOf(vin: string, now = new Date()): number | undefined {
+  if (NO_YEAR_CODE.has(vin.slice(0, 3))) return undefined;
   const idx = YEAR_CODES.indexOf(vin[9] ?? '');
   if (idx < 0) return undefined;
-  // Char 7 numeric => 1980-2009 cycle, alphabetic => 2010-2039.
-  const base = /[0-9]/.test(vin[6] ?? '') ? 1980 : 2010;
-  return base + idx;
+  const latest = now.getFullYear() + 1;
+  const older = 1980 + idx;
+  const newer = 2010 + idx;
+  if ('12345'.includes(vin[0]!)) {
+    const y = /[0-9]/.test(vin[6] ?? '') ? older : newer;
+    return y <= latest ? y : older;
+  }
+  return newer <= latest ? newer : older;
 }
 
 /** Pattern keys, most specific first: descriptor + year, then descriptor. */
@@ -162,12 +185,11 @@ export class VinIdentityService {
             source: 'nhtsa',
           }
         : {
-            // 3. Tables only: make + year, never a guessed model.
+            // 3. Tables only: make + year, never a guessed model. NHTSA's
+            // engine / body for a VIN it cannot name are guesses: dropped.
             vin,
-            make: nhtsa?.make ?? make,
+            make: make ?? nhtsa?.make,
             year,
-            body: nhtsa?.body,
-            engine: nhtsa?.engine,
             source: make || nhtsa?.make ? 'vin' : 'none',
           };
 

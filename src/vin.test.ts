@@ -87,3 +87,34 @@ test('invalid VINs are rejected, confirmations validated', async () => {
   assert.equal(parseConfirmation({ make: 'Kia', year: 2015 }), null);
   assert.equal(parseConfirmation({ make: 'Kia', model: 'x', year: 1700 }), null);
 });
+
+test('model year outside North America: newest past cycle, not char 7', () => {
+  const now = new Date('2026-12-03');
+  assert.equal(modelYearOf('U5YPB815ACL188517', now), 2012); // Kia EU, was 1982
+  assert.equal(modelYearOf('LSJWS4397SZ258079', now), 2025); // MG, was 1995
+  assert.equal(modelYearOf('JMBLNCS9W7U000911', now), 2007); // Lancer EU, was 2037
+  assert.equal(modelYearOf('JA32U2FU7BU035132', now), 2011); // Lancer US
+  assert.equal(modelYearOf('1NXBR30E98Z967458', now), 2008); // Corolla US
+  assert.equal(modelYearOf('5NMJA3DE1TH723739', now), 2026); // Tucson US
+});
+
+test('makers without a year code in Europe give no year', () => {
+  const now = new Date('2026-12-03');
+  assert.equal(modelYearOf('UU1DJF00873604629', now), undefined); // Logan 2024
+  assert.equal(modelYearOf('VF1RFB00X63818407', now), undefined); // Megane 2019
+  assert.equal(modelYearOf('ZFA35600006M82338', now), undefined); // Tipo 2019
+});
+
+test('no model from NHTSA: its engine / body guesses are dropped', async () => {
+  const svc = new VinIdentityService(
+    (async () => ({
+      ok: true,
+      json: async () => ({ Results: [{ Make: 'CHEVROLET', Model: '', ModelYear: '1981', DisplacementL: '3.6' }] }),
+    })) as unknown as FetchFn,
+  );
+  const id = await svc.identify('KL1SF48D9BW100340');
+  assert.equal(id.source, 'vin');
+  assert.equal(id.make, 'Chevrolet');
+  assert.equal(id.engine, undefined);
+  assert.equal(id.year, 2011);
+});
