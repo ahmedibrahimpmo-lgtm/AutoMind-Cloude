@@ -11,6 +11,8 @@
  * change here plus one new repository class.
  */
 
+import { buildVinRouter } from './routes/vin';
+import { VinIdentityService } from './services/vinIdentityService';
 import express, { type Express } from 'express';
 import cors from 'cors';
 
@@ -333,6 +335,7 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   app.use(createRateLimit(limiter, logger.child('rate')));
 
   app.use(buildTripRouter({ auth, trips }));
+  app.use(buildVinRouter({ vins: new VinIdentityService() }));
   app.use(
     buildHealthRouter({
       auth,
