@@ -118,3 +118,31 @@ test('no model from NHTSA: its engine / body guesses are dropped', async () => {
   assert.equal(id.engine, undefined);
   assert.equal(id.year, 2011);
 });
+
+test('confirmed patterns are written to and read back from the store', async () => {
+  const saved = new Map<string, unknown>();
+  const store = {
+    get: async (k: string) => (saved.get(k) as never) ?? null,
+    set: async (k: string, v: unknown) => void saved.set(k, v),
+  };
+  const offline = (async () => ({ ok: false, json: async () => ({}) })) as unknown as FetchFn;
+  const a = new VinIdentityService(offline, 6000, store);
+  await a.learn('JMBSNCY1ACU004028', { make: 'Mitsubishi', model: 'Lancer', year: 2012 });
+  assert.ok(saved.has('JMBSNCY1|C'));
+  assert.ok(saved.has('JMBSNCY1'));
+  // A fresh process (restart) finds it in the store.
+  const b = new VinIdentityService(offline, 6000, store);
+  const id = await b.identify('JMBSNCY1ACU009999');
+  assert.equal(id.source, 'learned');
+  assert.equal(id.model, 'Lancer');
+});
+
+test('credentials JSON from the environment becomes a file', async () => {
+  const { bootstrapCredentials } = await import('./credentials');
+  const env: NodeJS.ProcessEnv = {
+    GOOGLE_APPLICATION_CREDENTIALS_JSON: JSON.stringify({ project_id: 'automind-test' }),
+  };
+  assert.equal(bootstrapCredentials(env), 'automind-test');
+  assert.ok(env.GOOGLE_APPLICATION_CREDENTIALS?.endsWith('automind-sa.json'));
+  assert.equal(env.GOOGLE_CLOUD_PROJECT, 'automind-test');
+});

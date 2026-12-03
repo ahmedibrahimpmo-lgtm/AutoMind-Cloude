@@ -42,6 +42,12 @@ export interface ConfirmedIdentity {
   readonly engine?: string;
 }
 
+/** Durable storage for confirmed patterns (Firestore in production). */
+export interface VinPatternStore {
+  get(key: string): Promise<ConfirmedIdentity | null>;
+  set(key: string, id: ConfirmedIdentity): Promise<void>;
+}
+
 export type FetchFn = (url: string, init?: { signal?: AbortSignal }) => Promise<{
   ok: boolean;
   json(): Promise<unknown>;
@@ -134,7 +140,7 @@ function makeName(raw: string): string {
 }
 
 export class VinIdentityService {
-  /** Confirmed patterns. In memory until Firestore storage is enabled. */
+  /** Confirmed patterns: this map is the cache, [store] the record. */
   private readonly learned = new Map<string, ConfirmedIdentity>();
   private readonly cache = new Map<string, VinIdentity>();
 
@@ -143,6 +149,7 @@ export class VinIdentityService {
       ? (fetch as unknown as FetchFn)
       : null,
     private readonly timeoutMs = 6000,
+    private readonly store: VinPatternStore | null = null,
   ) {}
 
   async identify(rawVin: string): Promise<VinIdentity> {
@@ -154,7 +161,15 @@ export class VinIdentityService {
 
     // 1. A driver already confirmed this exact kind of car.
     for (const key of patternKeys(vin)) {
-      const hit = this.learned.get(key);
+      let hit = this.learned.get(key);
+      if (!hit && this.store) {
+        try {
+          hit = (await this.store.get(key)) ?? undefined;
+          if (hit) this.learned.set(key, hit);
+        } catch {
+          // Store unreachable: fall through to NHTSA / tables.
+        }
+      }
       if (hit) {
         return {
           vin,
@@ -202,15 +217,22 @@ export class VinIdentityService {
    * A driver confirmed what this car is. Every car with the same
    * make / descriptor (chars 1-8) and year code is identified from now on.
    */
-  learn(rawVin: string, id: ConfirmedIdentity): void {
+  async learn(rawVin: string, id: ConfirmedIdentity): Promise<void> {
     const vin = rawVin.trim().toUpperCase();
     if (!VIN.test(vin)) return;
     const [withYear, descriptor] = patternKeys(vin);
+    const descriptorKnown = this.learned.has(descriptor);
     this.learned.set(withYear, id);
-    if (!this.learned.has(descriptor)) this.learned.set(descriptor, id);
+    if (!descriptorKnown) this.learned.set(descriptor, id);
     for (const [k, v] of this.cache) {
       if (k.startsWith(vin.slice(0, 8))) this.cache.delete(k);
       void v;
+    }
+    if (this.store) {
+      await this.store.set(withYear, id);
+      if (!descriptorKnown && !(await this.store.get(descriptor))) {
+        await this.store.set(descriptor, id);
+      }
     }
   }
 

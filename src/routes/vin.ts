@@ -42,7 +42,7 @@ export function buildVinRouter(deps: { vins: VinIdentityService }): Router {
       if (!id) {
         throw new BadRequestError('"make", "model" and "year" are required.');
       }
-      deps.vins.learn(vin, id);
+      await deps.vins.learn(vin, id);
       res.status(200).json({ status: 'ok' });
     }),
   );

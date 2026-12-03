@@ -7,6 +7,8 @@
  *   npm run dev     -> memory storage, no auth, port 8080
  */
 
+// Must run before anything imports firebase-admin.
+import './credentials';
 import { createApp } from './app';
 import { loadConfig } from './config';
 
