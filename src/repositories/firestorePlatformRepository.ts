@@ -37,6 +37,7 @@ import type {
   SnapshotTripDelta,
   VehicleSnapshot,
 } from '../domain/fleetSnapshot';
+import type { DriverAccount, OrgDriver } from '../domain/driver';
 import type { PlatformRepository } from './platform';
 
 function deviceDocId(token: string): string {
@@ -600,6 +601,8 @@ export class FirestorePlatformRepository implements PlatformRepository {
       lastTripAt: str(d.lastTripAt),
       lastOdometerKm: typeof d.lastOdometerKm === 'number' ? d.lastOdometerKm : null,
       lastSeenAt: str(d.lastSeenAt),
+      driverName: str(d.driverName),
+      driverPhone: str(d.driverPhone),
       updatedAt: String(d.updatedAt ?? ''),
     };
   }
@@ -657,6 +660,36 @@ export class FirestorePlatformRepository implements PlatformRepository {
       .where('orgId', '==', orgId)
       .get();
     return s.docs.map((d) => d.data() as PendingEnrollment);
+  }
+
+  // orgDrivers/{E.164} and driverAccounts/{E.164}: plain document reads.
+  async putOrgDriver(d: OrgDriver): Promise<void> {
+    await this.db.collection('orgDrivers').doc(d.phone).set(d);
+  }
+  async getOrgDriver(phone: string): Promise<OrgDriver | null> {
+    const s = await this.db.collection('orgDrivers').doc(phone).get();
+    return s.exists ? (s.data() as OrgDriver) : null;
+  }
+  async listOrgDrivers(orgId: string): Promise<OrgDriver[]> {
+    const s = await this.db.collection('orgDrivers').where('orgId', '==', orgId).get();
+    return s.docs.map((d) => d.data() as OrgDriver);
+  }
+  async deleteOrgDriver(phone: string): Promise<void> {
+    await this.db.collection('orgDrivers').doc(phone).delete();
+  }
+  async putDriverAccount(a: DriverAccount): Promise<void> {
+    await this.db.collection('driverAccounts').doc(a.phone).set(a);
+  }
+  async getDriverAccount(phone: string): Promise<DriverAccount | null> {
+    const s = await this.db.collection('driverAccounts').doc(phone).get();
+    return s.exists ? (s.data() as DriverAccount) : null;
+  }
+  async findDriverAccountByVehicle(vehicleId: string): Promise<DriverAccount | null> {
+    // array-contains on one field: served by the automatic index.
+    const s = await this.db.collection('driverAccounts')
+      .where('vehicleIds', 'array-contains', vehicleId).limit(1).get();
+    const doc = s.docs[0];
+    return doc ? (doc.data() as DriverAccount) : null;
   }
 
   async listOrganizations(): Promise<Organization[]> {

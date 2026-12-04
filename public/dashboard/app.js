@@ -61,6 +61,16 @@
       o_open: 'فتح لوحة الشركة', o_no_alerts: 'لا توجد تنبيهات الآن.', no_companies: 'لا توجد شركات بعد.',
       a_repair: 'نسبة عالية تحتاج إصلاح', a_pending: 'أرقام شاسيه لم تتصل بعد', a_stale: 'سيارات صامتة أكثر من 7 أيام',
       u_km: 'كم', u_kmh: 'كم/س', n_fleets_short: 'الأساطيل',
+      n_drivers: 'السائقون', drv_intro: 'ارفع أرقام سائقي الشركة. السائق الذي سجّل دخوله في التطبيق برقمه تنضم سيارته فوراً، والباقون ينضمون عند أول تسجيل دخول.',
+      drv_upload: 'رفع أرقام السائقين', drv_paste: 'رقم الهاتف والاسم — سائق في كل سطر (يمكن اللصق من Excel)', drv_send: 'رفع القائمة',
+      drv_name: 'السائق', drv_phone: 'الهاتف', drv_status: 'الحالة', drv_car: 'السيارة', drv_joined: 'متصل', drv_waiting: 'لم يسجّل بعد',
+      drv_remove: 'حذف', drv_confirm: 'تأكيد الحذف؟', drv_none: 'لم تُرفع أرقام بعد.',
+      r_joined: 'انضمت سياراتهم الآن', r_waiting: 'بانتظار تسجيل الدخول', r_badnum: 'أرقام غير صحيحة', r_otherorg: 'مسجّلة لشركة أخرى',
+      whatsapp: 'واتساب', call: 'اتصال', no_driver: 'لا يوجد رقم سائق لهذه السيارة',
+      wa_hi: 'مرحباً', wa_repair: 'سيارتك {car} بها عطل يحتاج إصلاح: {reason}. برجاء التوجه للصيانة في أقرب وقت.',
+      wa_silent: 'لم تصلنا بيانات سيارتك {car} منذ {ago}. برجاء فتح تطبيق AutoMind وتوصيل الجهاز بالسيارة.',
+      wa_general: 'بخصوص سيارتك {car}.',
+      wa_invite: 'برجاء تحميل تطبيق AutoMind وتسجيل الدخول برقم هاتفك هذا، لربط سيارتك بأسطول {company}.',
       fuel_petrol: 'بنزين', fuel_diesel: 'ديزل', fuel_hybrid: 'هايبرد', fuel_electric: 'كهرباء', fuel_lpg: 'غاز LPG', fuel_cng: 'غاز طبيعي', fuel_bifuel: 'بنزين/غاز',
     },
     en: {
@@ -108,6 +118,12 @@
       o_open: 'Open company dashboard', o_no_alerts: 'No alerts right now.', no_companies: 'No companies yet.',
       a_repair: 'High share needs repair', a_pending: 'VINs not connected yet', a_stale: 'Cars silent for 7+ days',
       u_km: 'km', u_kmh: 'km/h', n_fleets_short: 'Fleets',
+      n_drivers: 'Drivers', drv_intro: "Upload your drivers' phone numbers. A driver already signed in to the app with that number brings their car in at once; the rest join when they first sign in.",
+      drv_upload: 'Upload driver numbers', drv_paste: 'Phone number and name — one driver per line (paste from Excel)', drv_send: 'Upload list',
+      drv_name: 'Driver', drv_phone: 'Phone', drv_status: 'Status', drv_car: 'Car', drv_joined: 'Connected', drv_waiting: 'Not signed in yet',
+      drv_remove: 'Remove', drv_confirm: 'Confirm remove?', drv_none: 'No numbers uploaded yet.',
+      r_joined: 'Cars joined now', r_waiting: 'Waiting for sign-in', r_badnum: 'Invalid numbers', r_otherorg: "On another company's list",
+      whatsapp: 'WhatsApp', call: 'Call', no_driver: 'No driver number for this car',
       fuel_petrol: 'Petrol', fuel_diesel: 'Diesel', fuel_hybrid: 'Hybrid', fuel_electric: 'Electric', fuel_lpg: 'LPG', fuel_cng: 'CNG', fuel_bifuel: 'Petrol/gas',
     },
   };
@@ -174,6 +190,9 @@
     back: 'M9 6l6 6-6 6',
     clock: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
     plug: 'M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5',
+    users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c1-4 3.8-6 7-6s6 2 7 6M16 3.5a4 4 0 0 1 0 7.5M18 15c2 .6 3.4 2.6 4 6',
+    chat: 'M4 20l1.4-4.2A8 8 0 1 1 8.6 19L4 20zM9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 1a3.5 3.5 0 0 1-2-2l1-1-1-2z',
+    phone: 'M5 4h3l1.5 4-2 1.5a11 11 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
   };
   const icon = (name) => s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8',
     'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
@@ -183,6 +202,7 @@
     : Number(v).toLocaleString(locale(), { maximumFractionDigits: d ?? 0 });
   const num = (v, d) => h('span', { class: 'num', text: fmt(v, d) });
   const ltr = (v) => h('span', { class: 'num', text: v ?? '—' });
+  const ltrText = (v) => h('span', { class: 'num', text: v });
   function ago(iso) {
     if (!iso) return t('never');
     const ms = Date.now() - Date.parse(iso);
@@ -272,7 +292,8 @@
         { r: 'repair', ic: 'wrench', k: 'n_repair', count: d ? d.totals.needsRepair : null, red: true },
         { r: 'cars', ic: 'car', k: 'n_cars', count: d ? d.totals.vehicles : null },
         { r: 'faults', ic: 'alert', k: 'n_faults' },
-        { r: 'fleets', ic: 'layers', k: 'n_fleets' });
+        { r: 'fleets', ic: 'layers', k: 'n_fleets' },
+        { r: 'drivers', ic: 'users', k: 'n_drivers' });
     }
     return items;
   }
@@ -342,6 +363,7 @@
         else if (route === 'cars') viewCars(view);
         else if (route === 'faults') viewFaults(view);
         else if (route === 'fleets') viewFleets(view);
+        else if (route === 'drivers') await viewDrivers(view, seq);
         else if (route === 'car') viewCar(view, car);
         else viewOverview(view);
       }
@@ -397,6 +419,28 @@
   const scoreBox = (r) => h('span', { class: `score ${r.priority === 'repair' ? 'CRITICAL' : r.band || ''}` }, r.score === null || r.score === undefined ? '—' : fmt(r.score));
   const pill = (p) => h('span', { class: `pill ${p}`, text: t('p_' + p) });
   const openCar = (id) => go(`car/${encodeURIComponent(id)}`);
+
+  // ---------------- contact the driver (REQ-DRIVER) ----------------
+  // The message is always Arabic: it goes to the driver, not the viewer.
+  function waMessage(r) {
+    const fill = (tpl) => tpl.replace('{car}', r.label).replace('{reason}', r.reasonAr).replace('{ago}', ago(r.lastSeenAt));
+    const company = state.data ? state.data.org.name : '';
+    const body = r.invite ? T.ar.wa_invite.replace('{company}', company)
+      : r.priority === 'repair' || r.priority === 'attention' ? fill(T.ar.wa_repair)
+      : r.stale ? fill(T.ar.wa_silent) : fill(T.ar.wa_general);
+    const hello = r.driverName ? `${T.ar.wa_hi} ${r.driverName}،` : `${T.ar.wa_hi}،`;
+    return `${hello} ${body}\n— ${state.data ? state.data.org.name : ''}`;
+  }
+  const waHref = (r) => `https://wa.me/${r.driverPhone.replace(/\D/g, '')}?text=${encodeURIComponent(waMessage(r))}`;
+  function contactButtons(r, big) {
+    if (!r || !r.driverPhone) return big ? h('span', { class: 'muted small', text: t('no_driver') }) : null;
+    const stop = (e) => e.stopPropagation();
+    return h('span', { class: `contact ${big ? 'big' : ''}`, onclick: stop },
+      h('a', { class: 'c-btn wa', href: waHref(r), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t('whatsapp')} ${r.driverName || ''}`, title: t('whatsapp') },
+        icon('chat'), big ? h('span', { text: t('whatsapp') }) : null),
+      h('a', { class: 'c-btn', href: `tel:${r.driverPhone}`, 'aria-label': `${t('call')} ${r.driverName || ''}`, title: t('call') },
+        icon('phone'), big ? h('span', { text: t('call') }) : null));
+  }
 
   function filterCars(patch) {
     state.filter = { q: '', prio: 'all', fleet: '', stale: false, ...patch };
@@ -493,7 +537,8 @@
     return h('a', { href: `#/car/${encodeURIComponent(r.vehicleId)}`, class: 'qrow' },
       scoreBox(r),
       h('span', { class: 'qbody' }, h('span', { class: 'qname', text: r.label }), h('span', { class: 'qwhy', text: r.reasonAr })),
-      h('span', { class: 'qmeta' }, r.fleetName ? h('span', { class: 'hide-m', text: r.fleetName }) : null, h('span', { text: ago(r.lastSeenAt) })));
+      h('span', { class: 'qmeta' }, r.fleetName ? h('span', { class: 'hide-m', text: r.fleetName }) : null, h('span', { text: ago(r.lastSeenAt) })),
+      contactButtons(r));
   }
 
   function chip(label, n, k, onclick) {
@@ -530,7 +575,8 @@
           scoreBox(r),
           h('div', { class: 'body' }, h('div', { class: 'name', text: r.label }), h('div', { class: 'why', text: r.reasonAr }),
             h('div', { class: 'meta' }, h('span', null, ltr(r.vin)), r.fleetName ? h('span', { text: r.fleetName }) : null,
-              h('span', { text: ago(r.lastSeenAt) })))))) : h('div', { class: 'card empty ok', text: t('no_repair') }));
+              h('span', { text: ago(r.lastSeenAt) })),
+            r.driverPhone ? h('div', { class: 'drv-line' }, h('span', null, r.driverName || ltrText(r.driverPhone)), contactButtons(r)) : null)))) : h('div', { class: 'card empty ok', text: t('no_repair') }));
   }
 
   // ================================================================ company: cars
@@ -581,15 +627,16 @@
         h('td', null, scoreBox(r)),
         h('td', { class: 'hide-m' }, num(r.faultCount), r.criticalFaults ? h('span', { class: 'err-t', dir: 'ltr', text: ` (${r.criticalFaults}!)` }) : null),
         h('td', { class: `reason hide-m ${r.priority === 'repair' ? 'red' : ''}`, text: r.reasonAr }),
-        h('td', { class: 'muted', text: ago(r.lastSeenAt) }), h('td', { class: 'hide-m' }, num(r.tripKm)), h('td', { class: 'hide-m' }, num(r.avgLPer100, 1))))
-        : h('tr', null, h('td', { colspan: COLS.length, class: 'empty', text: t('none') })));
+        h('td', { class: 'muted', text: ago(r.lastSeenAt) }), h('td', { class: 'hide-m' }, num(r.tripKm)), h('td', { class: 'hide-m' }, num(r.avgLPer100, 1)),
+        h('td', null, contactButtons(r))))
+        : h('tr', null, h('td', { colspan: COLS.length + 1, class: 'empty', text: t('none') })));
       info.textContent = `${t('page')} ${fmt(state.page + 1)} ${t('of')} ${fmt(pages)} · ${fmt(rows.length)} ${t('cars_n')}`;
       prev.disabled = state.page === 0; next.disabled = state.page >= pages - 1;
       put(head, COLS.map((c) => {
         const on = state.sort.col === c.k;
         return h('th', { class: `sortable ${c.cls || ''} ${on ? 'sorted' : ''} ${on && state.sort.asc ? 'asc' : ''}`, text: t(c.t),
           onclick: () => { state.sort = { col: c.k, asc: on ? !state.sort.asc : true }; fill(); } });
-      }));
+      }), h('th', { 'aria-label': t('drv_name') }));
       put(seg, ['all', 'repair', 'attention', 'nodata', 'ok'].map((p) => h('button', { type: 'button', class: state.filter.prio === p ? 'on' : '',
         onclick: () => { state.filter.prio = p; state.page = 0; fill(); } }, t('p_' + p), h('b', null, num(counts[p] || 0)))));
     }
@@ -648,6 +695,69 @@
             h('td', null, h('span', { class: m.needsRepair ? 'err-t' : '' }, num(m.needsRepair))))))))));
   }
 
+  // ================================================================ company: drivers
+  async function viewDrivers(view, seq) {
+    const d = state.data;
+    setTitle(t('n_drivers'), [{ r: 'overview', text: d.org.name }]);
+    const list = (await api(orgPath('/drivers'))).drivers;
+    if (seq !== renderSeq) return;
+    const canWrite = state.session.platform || ['org_admin', 'fleet_manager'].includes(state.session.role);
+    const result = h('div', { class: 'result' });
+    const last = state._drvResult; state._drvResult = null;
+    if (last) {
+      const line = (cls, label, xs) => xs.length ? h('div', { class: `r-line ${cls}` }, h('b', null, `${label}: `, num(xs.length)),
+        h('span', { class: 'muted small num', text: xs.slice(0, 12).join('  ') + (xs.length > 12 ? ' …' : '') })) : null;
+      add(result, [line('ok-t', t('r_joined'), last.joined), line('warn-t', t('r_waiting'), last.waiting),
+        line('err-t', t('r_otherorg'), last.otherOrg), line('err-t', t('r_badnum'), last.invalid)]);
+    }
+    const ta = h('textarea', { rows: '6', placeholder: '01012345678, Ahmed Ali\n01112223333, Mohamed Samir', 'aria-label': t('drv_paste') });
+    const fleetSel = h('select', { 'aria-label': t('fleet') }, d.fleets.map((f) => h('option', { value: f.fleetId, text: f.name })));
+    const send = h('button', { class: 'btn primary', type: 'submit', text: t('drv_send') });
+    const form = h('form', { class: 'card', onsubmit: async (e) => {
+      e.preventDefault(); send.disabled = true; put(result);
+      try {
+        state._drvResult = await api(orgPath('/drivers'), { method: 'POST', body: JSON.stringify({ text: ta.value, fleetId: fleetSel.value }) });
+        await loadCompany(true); await viewDrivers(view, renderSeq);
+      } catch (err) { add(result, [h('div', { class: 'err-t', text: err.message })]); send.disabled = false; }
+    } },
+      h('div', { class: 'card-head' }, h('h2', { text: t('drv_upload') })),
+      h('label', { text: t('drv_paste') }), ta,
+      h('div', { class: 'filters', style: 'margin:12px 0 0' }, d.fleets.length > 1 ? fleetSel : null, h('span', { style: 'flex:1' }), send),
+      result);
+
+    const joined = list.filter((x) => x.status === 'joined').length;
+    const removeBtn = (x) => {
+      const b = h('button', { class: 'btn sm danger', type: 'button', text: t('drv_remove') });
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = t('drv_confirm'); return; }
+        b.disabled = true;
+        try { await api(orgPath(`/drivers/${encodeURIComponent(x.phone)}`), { method: 'DELETE' }); await loadCompany(true); render(); }
+        catch (err) { b.textContent = err.message; }
+      });
+      return b;
+    };
+    put(view,
+      h('p', { class: 'muted', style: 'margin:0', text: t('drv_intro') }),
+      h('div', { class: 'chips' },
+        h('span', { class: 'stat-chip', style: '--k: var(--accent)' }, h('i'), t('n_drivers'), ' ', h('b', null, num(list.length))),
+        h('span', { class: 'stat-chip', style: '--k: var(--green)' }, h('i'), t('drv_joined'), ' ', h('b', null, num(joined))),
+        h('span', { class: 'stat-chip', style: '--k: var(--amber)' }, h('i'), t('drv_waiting'), ' ', h('b', null, num(list.length - joined)))),
+      canWrite ? form : null,
+      h('div', { class: 'card' }, list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' },
+        h('thead', null, h('tr', null, h('th', { text: t('drv_name') }), h('th', { text: t('drv_phone') }), h('th', { text: t('drv_status') }),
+          h('th', { text: t('drv_car'), class: 'hide-m' }), h('th'), canWrite ? h('th') : null)),
+        h('tbody', null, list.map((x) => {
+          const row = { driverPhone: x.phone, driverName: x.name, label: x.cars[0] ? x.cars[0].label : '', reasonAr: '', priority: 'ok', stale: false, invite: !x.cars[0] };
+          return h('tr', { style: x.cars[0] ? null : 'cursor:default', onclick: x.cars[0] ? () => openCar(x.cars[0].vehicleId) : null },
+            h('td', { class: 'car-name', text: x.name || '—' }), h('td', null, ltrText(x.phone)),
+            h('td', null, h('span', { class: `pill ${x.status === 'joined' ? 'ok' : 'nodata'}`, text: t(x.status === 'joined' ? 'drv_joined' : 'drv_waiting') })),
+            h('td', { class: 'muted hide-m', text: x.cars.map((c) => c.label).join('، ') || '—' }),
+            h('td', null, contactButtons(row)), canWrite ? h('td', null, removeBtn(x)) : null);
+        }))))
+        : h('div', { class: 'empty', text: t('drv_none') })));
+  }
+
   // ================================================================ car page
   function viewCar(view, d) {
     const v = d.vehicle, sm = d.summary, tot = d.totals;
@@ -664,7 +774,10 @@
             sm && sm.stale ? h('span', { class: 'stale-dot', text: `● ${t('k_stale')}` }) : null),
           h('h2', { text: title }),
           h('div', { class: 'vin' }, ltr(v.vin), v.fuelType ? ` · ${t('fuel_' + v.fuelType)}` : null)),
-        h('button', { class: 'btn', onclick: () => (history.length > 1 ? history.back() : go('cars')) }, icon('back'), t('back'))),
+        h('div', { class: 'hero-side' },
+          sm && sm.driverPhone ? h('div', { class: 'card drv-card' }, h('div', { class: 'l', text: t('drv_name') }),
+            h('div', { class: 'v', text: sm.driverName || '—' }), h('div', { class: 'muted small' }, ltrText(sm.driverPhone)), contactButtons(sm, true)) : null,
+          h('button', { class: 'btn', onclick: () => (history.length > 1 ? history.back() : go('cars')) }, icon('back'), t('back')))),
       h('div', { class: 'facts' },
         h('div', { class: `card fact ${sm && sm.priority === 'repair' ? 'kpi hot' : ''}` }, h('div', { class: 'l', text: t('f_health') }),
           h('div', { class: 'v' }, sm ? scoreBox(sm) : '—')),

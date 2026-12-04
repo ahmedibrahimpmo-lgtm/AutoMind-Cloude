@@ -249,6 +249,22 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .qmeta { display: flex; gap: 14px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .nowrap { white-space: nowrap; }
 
+/* contact buttons */
+.contact { display: inline-flex; gap: 6px; align-items: center; }
+.c-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-2); text-decoration: none; }
+.c-btn svg { width: 17px; height: 17px; }
+.c-btn:hover { border-color: var(--line-strong); color: var(--text); }
+.c-btn.wa { color: #1faa59; border-color: rgba(31,170,89,.35); background: rgba(31,170,89,.1); }
+.c-btn.wa:hover { background: rgba(31,170,89,.18); }
+.contact.big .c-btn { width: auto; height: 40px; padding: 0 14px; display: inline-flex; gap: 8px; font-weight: 600; font-size: 14px; }
+.drv-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid var(--line); font-size: 13px; color: var(--text-2); }
+.hero-side { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.drv-card { padding: 14px 16px; display: grid; gap: 4px; min-width: 220px; }
+.drv-card .l { font-size: 12.5px; color: var(--muted); } .drv-card .v { font-weight: 600; font-size: 16px; }
+.drv-card .contact { margin-top: 8px; }
+
 /* entity cards */
 .fleet-card { cursor: pointer; transition: border-color .12s; }
 .fleet-card:hover { border-color: var(--line-strong); }

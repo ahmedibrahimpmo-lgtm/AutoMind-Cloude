@@ -55,6 +55,11 @@ export interface VehicleSnapshot {
 
   /** Most recent scan or trip. */
   readonly lastSeenAt: string | null;
+
+  // ---- driver (REQ-DRIVER) — set only while the company's roster has
+  // this car's verified phone; cleared when the company removes it ----
+  readonly driverName?: string | null;
+  readonly driverPhone?: string | null;
   readonly updatedAt: string;
 }
 

@@ -35,6 +35,7 @@ import type {
   SnapshotTripDelta,
   VehicleSnapshot,
 } from '../domain/fleetSnapshot';
+import type { DriverAccount, OrgDriver } from '../domain/driver';
 import type { PlatformRepository } from './platform';
 
 /** CohortStats minus its id, with every counter (and nested record) writable. */
@@ -66,6 +67,8 @@ export class MemoryPlatformRepository implements PlatformRepository {
   private readonly snapshots = new Map<string, VehicleSnapshot>();
   private readonly orgKeys = new Map<string, OrgAccessKeyRecord>();
   private readonly pending = new Map<string, PendingEnrollment>();
+  private readonly orgDrivers = new Map<string, OrgDriver>();
+  private readonly driverAccounts = new Map<string, DriverAccount>();
 
   // ---------------- Users ----------------
 
@@ -485,6 +488,19 @@ export class MemoryPlatformRepository implements PlatformRepository {
 
   async listPendingEnrollments(orgId: string): Promise<PendingEnrollment[]> {
     return Array.from(this.pending.values()).filter((p) => p.orgId === orgId);
+  }
+
+  async putOrgDriver(d: OrgDriver): Promise<void> { this.orgDrivers.set(d.phone, d); }
+  async getOrgDriver(phone: string): Promise<OrgDriver | null> { return this.orgDrivers.get(phone) ?? null; }
+  async listOrgDrivers(orgId: string): Promise<OrgDriver[]> {
+    return Array.from(this.orgDrivers.values()).filter((d) => d.orgId === orgId);
+  }
+  async deleteOrgDriver(phone: string): Promise<void> { this.orgDrivers.delete(phone); }
+  async putDriverAccount(a: DriverAccount): Promise<void> { this.driverAccounts.set(a.phone, a); }
+  async getDriverAccount(phone: string): Promise<DriverAccount | null> { return this.driverAccounts.get(phone) ?? null; }
+  async findDriverAccountByVehicle(vehicleId: string): Promise<DriverAccount | null> {
+    for (const a of this.driverAccounts.values()) if (a.vehicleIds.includes(vehicleId)) return a;
+    return null;
   }
 
   async listOrganizations(): Promise<Organization[]> {

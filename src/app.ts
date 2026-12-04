@@ -92,6 +92,8 @@ import { buildOrganizationRouter } from './routes/organizations';
 import { buildOrgDashboardRouter } from './routes/orgDashboard';
 import { FleetSnapshotService } from './services/fleetSnapshotService';
 import { OrgDashboardService } from './services/orgDashboardService';
+import { DriverService } from './services/driverService';
+import { DevPhoneVerifier, FirebasePhoneVerifier } from './services/phoneVerifier';
 import { DiagnosticRecordService } from './services/diagnosticRecordService';
 import { buildDiagnosticsRouter } from './routes/diagnostics';
 import { Logger } from './platform/logger';
@@ -282,6 +284,17 @@ export function createApp(config: AppConfig = loadConfig()): Express {
     platformRepo, organizations, repo, snapshots, scorer,
   );
   vehicles.onRegistered((v, created) => dashboards.onVehicleRegistered(v, created));
+  // ---- module 18: drivers by phone (REQ-DRIVER) ----
+  const drivers = new DriverService(
+    platformRepo,
+    dashboards,
+    config.storageDriver === 'firestore'
+      ? new FirebasePhoneVerifier()
+      : // Local demos only: the in-memory store never runs in production.
+        config.storageDriver === 'memory' && process.env.DEV_FAKE_PHONE_TOKENS === '1'
+        ? new DevPhoneVerifier()
+        : null,
+  );
 
   // Offline backlog runs the same pipeline as a live scan, and can also
   // carry queued trip_record items (REQ-TRIP-005).
@@ -390,7 +403,7 @@ export function createApp(config: AppConfig = loadConfig()): Express {
       advisor,
     }),
   );
-  app.use(buildOrgDashboardRouter({ dashboards }));
+  app.use(buildOrgDashboardRouter({ dashboards, drivers }));
   app.use(buildOrganizationRouter({ orgs: organizations, fleetHealth }));
   app.use(buildDiagnosticsRouter({ diagnostics: diagnosticRecords }));
   app.use(buildMaintenanceRouter({ vehicles, maintenance }));

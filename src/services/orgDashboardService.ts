@@ -79,6 +79,8 @@ export interface DashboardRow {
   readonly priority: Priority;
   readonly stale: boolean;
   readonly reasonAr: string;
+  readonly driverName: string | null;
+  readonly driverPhone: string | null;
 }
 
 export interface DashboardView {
@@ -403,6 +405,8 @@ export class OrgDashboardService {
       priority,
       stale,
       reasonAr,
+      driverName: s.driverName ?? null,
+      driverPhone: s.driverPhone ?? null,
     };
   }
 
@@ -657,20 +661,8 @@ export class OrgDashboardService {
       let joined = false;
       let blocked = false;
       for (const car of cars) {
-        const current = await this.repo.getVehicleFleet(car.vehicleId);
-        if (current && current.orgId !== orgId) {
-          blocked = true; // another company's car: never moved
-          continue;
-        }
-        if (current && current.fleetId !== target.fleetId) {
-          await this.repo.removeFleetVehicle(current.fleetId, car.vehicleId);
-        }
-        await this.repo.addFleetVehicle({
-          orgId, fleetId: target.fleetId, vehicleId: car.vehicleId,
-          addedAt: new Date(this.now()).toISOString(),
-        });
-        await this.snapshots.onEnrolled(car, orgId, target.fleetId);
-        joined = true;
+        if ((await this.attachVehicle(orgId, target.fleetId, car)) === 'joined') joined = true;
+        else blocked = true; // another company's car: never moved
       }
       if (joined) {
         // A waiting entry from an earlier enrollment is now fulfilled.
@@ -680,6 +672,37 @@ export class OrgDashboardService {
     }
     this.snapCache.delete(orgId);
     return result;
+  }
+
+  /**
+   * Puts a car in one of the company's fleets (moving it between that
+   * company's fleets if needed). A car in ANOTHER company is never moved.
+   * Callers have already authorised the action.
+   */
+  async attachVehicle(
+    orgId: string,
+    fleetId: string,
+    car: VehicleRecord,
+  ): Promise<'joined' | 'otherOrg'> {
+    const current = await this.repo.getVehicleFleet(car.vehicleId);
+    if (current && current.orgId !== orgId) return 'otherOrg';
+    if (current && current.fleetId !== fleetId) {
+      await this.repo.removeFleetVehicle(current.fleetId, car.vehicleId);
+    }
+    if (!current || current.fleetId !== fleetId) {
+      await this.repo.addFleetVehicle({
+        orgId, fleetId, vehicleId: car.vehicleId,
+        addedAt: new Date(this.now()).toISOString(),
+      });
+    }
+    await this.snapshots.onEnrolled(car, orgId, fleetId);
+    this.snapCache.delete(orgId);
+    return 'joined';
+  }
+
+  /** Forget the cached summaries of a company (after an outside change). */
+  invalidate(orgId: string): void {
+    this.snapCache.delete(orgId);
   }
 
   /**

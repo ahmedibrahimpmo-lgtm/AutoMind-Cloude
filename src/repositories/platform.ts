@@ -43,6 +43,7 @@ import type {
   SnapshotTripDelta,
   VehicleSnapshot,
 } from '../domain/fleetSnapshot';
+import type { DriverAccount, OrgDriver } from '../domain/driver';
 
 export interface UserRepository {
   getUser(uid: string): Promise<UserRecord | null>;
@@ -178,6 +179,16 @@ export interface FleetDashboardRepository {
   getPendingEnrollment(vin: string): Promise<PendingEnrollment | null>;
   deletePendingEnrollment(vin: string): Promise<void>;
   listPendingEnrollments(orgId: string): Promise<PendingEnrollment[]>;
+
+  // ---- drivers (REQ-DRIVER) ----
+  putOrgDriver(d: OrgDriver): Promise<void>;
+  getOrgDriver(phone: string): Promise<OrgDriver | null>;
+  listOrgDrivers(orgId: string): Promise<OrgDriver[]>;
+  deleteOrgDriver(phone: string): Promise<void>;
+  putDriverAccount(a: DriverAccount): Promise<void>;
+  getDriverAccount(phone: string): Promise<DriverAccount | null>;
+  /** The account whose vehicleIds holds this car, if any. */
+  findDriverAccountByVehicle(vehicleId: string): Promise<DriverAccount | null>;
 
   /** Every company on the platform (owner view). */
   listOrganizations(): Promise<Organization[]>;
