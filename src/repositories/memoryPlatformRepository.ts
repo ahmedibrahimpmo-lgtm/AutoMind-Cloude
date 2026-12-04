@@ -487,6 +487,10 @@ export class MemoryPlatformRepository implements PlatformRepository {
     return Array.from(this.pending.values()).filter((p) => p.orgId === orgId);
   }
 
+  async listOrganizations(): Promise<Organization[]> {
+    return Array.from(this.orgs.values());
+  }
+
   async findVehiclesByVin(vin: string): Promise<VehicleRecord[]> {
     return Array.from(this.vehicles.values()).filter((v) => v.vin === vin);
   }

@@ -129,3 +129,8 @@ table.cars { width: 100%; border-collapse: collapse; font-size: 13px; }
 .result { margin-top: 14px; font-size: 13px; }
 .result div { margin-bottom: 6px; }
 .ok-t { color: var(--green); } .warn-t { color: var(--amber); } .err-t { color: var(--red); }
+
+/* owner view */
+.company-select { margin-inline-start: 10px; padding: 5px 10px; font-weight: 600; max-width: 260px; }
+.mini tr.current td { background: rgba(47,214,196,.08); }
+.mini tr.click { cursor: pointer; } .mini tr.click:hover td { background: var(--surface2); }

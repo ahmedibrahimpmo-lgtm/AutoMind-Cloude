@@ -14,7 +14,7 @@
     ar: {
       signin_title: 'لوحة متابعة الأسطول',
       signin_hint: 'أدخل مفتاح الدخول الخاص بشركتك.',
-      key_label: 'مفتاح الدخول',
+      key_label: 'مفتاح الدخول', key_required: 'أدخل مفتاح الدخول.',
       remember: 'تذكّرني على هذا الجهاز',
       signin: 'دخول',
       lang_switch: 'English',
@@ -27,6 +27,7 @@
       top_faults: 'الأعطال الأكثر انتشاراً',
       top_faults_hint: 'عدد السيارات التي بها العطل الآن',
       fleets: 'الأساطيل',
+      companies: 'كل الشركات', companies_hint: 'اضغط على شركة لعرض سياراتها', company: 'الشركة', role_platform_owner: 'مالك المنصة', no_companies: 'لا توجد شركات بعد.',
       models: 'الموديلات',
       all_cars: 'كل السيارات',
       export_csv: 'تصدير CSV',
@@ -64,7 +65,7 @@
     en: {
       signin_title: 'Fleet dashboard',
       signin_hint: "Enter your company's dashboard key.",
-      key_label: 'Dashboard key',
+      key_label: 'Dashboard key', key_required: 'Enter your dashboard key.',
       remember: 'Remember me on this device',
       signin: 'Sign in',
       lang_switch: 'العربية',
@@ -77,6 +78,7 @@
       top_faults: 'Most common faults',
       top_faults_hint: 'Cars with the fault right now',
       fleets: 'Fleets',
+      companies: 'All companies', companies_hint: 'Click a company to see its cars', company: 'Company', role_platform_owner: 'Platform owner', no_companies: 'No companies yet.',
       models: 'Models',
       all_cars: 'All cars',
       export_csv: 'Export CSV',
@@ -227,6 +229,9 @@
     store.del('am_key');
     state.key = null; state.session = null; state.data = null;
     clearInterval(state.timer);
+    state.companies = null;
+    $('companies-panel').hidden = true;
+    $('company-select').hidden = true;
     $('app').hidden = true;
     $('login').hidden = false;
     $('key').value = '';
@@ -234,16 +239,59 @@
 
   // ------------------------------------------------------------------ render
   async function load() {
+    if (state.session.platform) {
+      const { companies } = await api('/v1/platform/companies');
+      state.companies = companies;
+      if (!state.session.orgId && companies[0]) state.session.orgId = companies[0].orgId;
+      renderCompanies();
+      if (!state.session.orgId) {
+        $('org-name').textContent = 'AutoMind';
+        $('org-role').textContent = t('role_platform_owner');
+        showBanner(t('no_companies'));
+        return;
+      }
+    }
     const { dashboard } = await api(`/v1/orgs/${encodeURIComponent(state.session.orgId)}/dashboard`);
     state.data = dashboard;
     render();
   }
 
+  function switchCompany(orgId) {
+    state.session.orgId = orgId;
+    state.filter = { q: '', prio: 'all', fleet: '', stale: false };
+    state.page = 0;
+    load().catch((e) => showBanner(e.message));
+  }
+
+  function renderCompanies() {
+    const list = state.companies || [];
+    $('companies-panel').hidden = false;
+    const sel = clear($('company-select'));
+    sel.hidden = list.length === 0;
+    for (const c of list) {
+      sel.append(h('option', { value: c.orgId, text: c.name, selected: c.orgId === state.session.orgId }));
+    }
+    const el = clear($('companies'));
+    if (list.length === 0) { el.append(h('div', { class: 'empty', text: t('no_companies') })); return; }
+    el.append(h('table', { class: 'mini' },
+      h('tr', null, h('th', { text: t('company') }), h('th', { text: t('cars_n') }), h('th', { text: t('k_repair') }),
+        h('th', { text: t('k_attention') }), h('th', { text: t('k_avg') }), h('th', { text: t('k_stale') }),
+        h('th', { text: t('k_pending') })),
+      ...list.map((c) => h('tr', {
+        class: `click ${c.orgId === state.session.orgId ? 'current' : ''}`,
+        onclick: () => switchCompany(c.orgId),
+      },
+        h('td', { text: c.name }), h('td', null, num(c.vehicles)),
+        h('td', null, h('span', { class: c.needsRepair ? 'err-t' : '' }, num(c.needsRepair))),
+        h('td', null, num(c.attention)), h('td', null, num(c.avgScore)),
+        h('td', null, num(c.stale)), h('td', null, num(c.pendingVins))))));
+  }
+
   function render() {
     const d = state.data;
     if (!d) return;
-    $('org-name').textContent = d.org.name;
-    $('org-role').textContent = t(`role_${d.role}`);
+    $('org-name').textContent = d.platform ? 'AutoMind' : d.org.name;
+    $('org-role').textContent = d.platform ? t('role_platform_owner') : t(`role_${d.role}`);
     $('updated').textContent = `${t('updated')}: ${dateStr(d.generatedAt)}`;
     $('enroll-open').hidden = !(d.role === 'org_admin' || d.role === 'fleet_manager');
     renderKpis(d);
@@ -522,7 +570,7 @@
   // ------------------------------------------------------------------ enroll
   function openEnroll() {
     const sel = clear($('enroll-fleet'));
-    for (const f of state.session.fleets) sel.append(h('option', { value: f.fleetId, text: f.name }));
+    for (const f of state.data.fleets) sel.append(h('option', { value: f.fleetId, text: f.name }));
     clear($('enroll-result'));
     $('enroll').hidden = false;
     $('enroll-vins').focus();
@@ -570,6 +618,7 @@
       lang = lang === 'ar' ? 'en' : 'ar';
       store.setLang(lang);
       applyLang();
+      if (state.session && state.session.platform) renderCompanies();
       render();
     }));
 
@@ -585,7 +634,11 @@
       }
     });
 
+    // The browser's own "fill out this field" is always in its language.
+    $('key').addEventListener('invalid', (e) => e.target.setCustomValidity(t('key_required')));
+    $('key').addEventListener('input', (e) => e.target.setCustomValidity(''));
     $('signout').addEventListener('click', signOut);
+    $('company-select').addEventListener('change', (e) => switchCompany(e.target.value));
     $('refresh').addEventListener('click', () => load().catch((e) => showBanner(e.message)));
     $('search').addEventListener('input', (e) => { state.filter.q = e.target.value; state.page = 0; renderTable(); });
     $('fleet-filter').addEventListener('change', (e) => { state.filter.fleet = e.target.value; state.page = 0; renderTable(); });

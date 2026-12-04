@@ -213,3 +213,46 @@ test('vehicle detail: current faults with advice, recurring faults, scans', asyn
   assert.deepEqual(d.recurring, [{ code: 'P0301', scans: 3 }]);
   assert.equal(d.scans.length, 3);
 });
+
+test('the AutoMind owner key sees every company; a company key sees only its own', async () => {
+  const s = stack();
+  const a = await company(s, 'AutoMind Test Fleet');
+  const b = await company(s, 'Other Co');
+  await car(s, 1);
+  await car(s, 2);
+  await s.dash.enroll(a.uid, a.organization.orgId, [vin(1)]);
+  await s.dash.enroll(b.uid, b.organization.orgId, [vin(2)]);
+
+  const owner = await s.dash.issuePlatformKey('Ahmed');
+  const ownerUid = (await s.dash.resolveKey(owner.accessKey))!;
+  const session = await s.dash.session(ownerUid);
+  assert.equal(session.platform, true);
+  assert.equal(session.companies.length, 2);
+
+  // Every company, in depth, including adding cars.
+  const list = await s.dash.companies(ownerUid);
+  assert.deepEqual(list.map((c) => c.vehicles).sort(), [1, 1]);
+  const viewA = await s.dash.dashboard(ownerUid, a.organization.orgId);
+  assert.equal(viewA.platform, true);
+  assert.equal(viewA.totals.vehicles, 1);
+  const carB = (await s.repo.findVehiclesByVin(vin(2)))[0]!;
+  await s.dash.vehicleDetail(ownerUid, b.organization.orgId, carB.vehicleId);
+  await car(s, 3);
+  const res = await s.dash.enroll(ownerUid, a.organization.orgId, [vin(3)]);
+  assert.deepEqual(res.enrolled, [vin(3)]);
+
+  // A company key: never the owner view, never another company.
+  await assert.rejects(s.dash.companies(a.uid), ForbiddenError);
+  await assert.rejects(s.dash.dashboard(a.uid, b.organization.orgId), ForbiddenError);
+  await assert.rejects(
+    s.dash.vehicleDetail(a.uid, a.organization.orgId, carB.vehicleId),
+    ForbiddenError,
+  );
+  const sa = await s.dash.session(a.uid);
+  assert.equal(sa.platform, false);
+  assert.deepEqual(sa.companies.map((c) => c.name), ['AutoMind Test Fleet']);
+
+  // Revoked owner key stops working.
+  await s.dash.revokeKey('*', owner.record.keyId);
+  assert.equal(await s.dash.resolveKey(owner.accessKey), null);
+});

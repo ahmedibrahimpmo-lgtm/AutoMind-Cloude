@@ -179,6 +179,9 @@ export interface FleetDashboardRepository {
   deletePendingEnrollment(vin: string): Promise<void>;
   listPendingEnrollments(orgId: string): Promise<PendingEnrollment[]>;
 
+  /** Every company on the platform (owner view). */
+  listOrganizations(): Promise<Organization[]>;
+
   /** Every registered vehicle with this VIN (any owner). */
   findVehiclesByVin(vin: string): Promise<VehicleRecord[]>;
 }

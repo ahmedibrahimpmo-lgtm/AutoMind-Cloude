@@ -639,6 +639,11 @@ export class FirestorePlatformRepository implements PlatformRepository {
     return s.docs.map((d) => d.data() as PendingEnrollment);
   }
 
+  async listOrganizations(): Promise<Organization[]> {
+    const s = await this.db.collection('organizations').get();
+    return s.docs.map((d) => d.data() as Organization);
+  }
+
   async findVehiclesByVin(vin: string): Promise<VehicleRecord[]> {
     const s = await this.db
       .collection('vehicleRegistry')

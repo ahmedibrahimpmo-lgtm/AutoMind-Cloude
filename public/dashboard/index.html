@@ -27,7 +27,7 @@
   <section id="app" hidden>
     <header class="topbar">
       <div class="brand"><span class="logo">◆</span> AutoMind <b>Fleet</b></div>
-      <div class="org"><span id="org-name"></span><span id="org-role" class="pill"></span></div>
+      <div class="org"><span id="org-name"></span><select id="company-select" class="company-select" hidden></select><span id="org-role" class="pill"></span></div>
       <div class="actions">
         <span id="updated" class="muted small"></span>
         <button id="refresh" class="btn ghost" data-t="refresh"></button>
@@ -39,6 +39,11 @@
 
     <main class="wrap">
       <div id="banner" class="banner" hidden></div>
+
+      <section class="panel" id="companies-panel" hidden>
+        <div class="panel-head"><h2 data-t="companies"></h2><span class="muted small" data-t="companies_hint"></span></div>
+        <div id="companies"></div>
+      </section>
 
       <section class="kpis" id="kpis"></section>
 

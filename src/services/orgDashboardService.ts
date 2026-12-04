@@ -14,6 +14,9 @@
  *   - dashboard keys: issued by the platform admin per company, stored as
  *     a hash, each one an org membership, so every existing org gate
  *     (role + fleet scope) applies to it unchanged.
+ *   - platform owner keys (AutoMind itself): see EVERY company and act as
+ *     its admin. Issued only by the platform admin; never a membership, so
+ *     no company can grant or see one.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -81,6 +84,8 @@ export interface DashboardRow {
 export interface DashboardView {
   readonly org: { orgId: string; name: string };
   readonly role: OrgRole;
+  /** True when viewed with the AutoMind platform owner key. */
+  readonly platform: boolean;
   readonly generatedAt: string;
   readonly staleAfterDays: number;
   readonly totals: {
@@ -130,6 +135,18 @@ export function hashOrgKey(raw: string): string {
 /** uid of a dashboard key's membership: orgkey:<orgId>:<keyId>. */
 export function orgKeyUid(orgId: string, keyId: string): string {
   return `orgkey:${orgId}:${keyId}`;
+}
+
+/** Platform owner keys are stored under this pseudo-org. */
+export const PLATFORM_ORG = '*';
+export const PLATFORM_ROLE = 'platform_owner';
+
+export function platformKeyUid(keyId: string): string {
+  return `platformkey:${keyId}`;
+}
+
+export function isPlatformUid(uid: string): boolean {
+  return /^platformkey:[^:]+$/.test(uid);
 }
 
 export function orgIdOfKeyUid(uid: string): string | null {
@@ -206,6 +223,24 @@ export class OrgDashboardService {
     return { accessKey, record };
   }
 
+  /** AutoMind's own owner key: every company, admin rights. Shown ONCE. */
+  async issuePlatformKey(
+    label: string,
+  ): Promise<{ accessKey: string; record: OrgAccessKeyRecord }> {
+    const accessKey = KEY_PREFIX + randomBytes(32).toString('base64url');
+    const record: OrgAccessKeyRecord = {
+      keyHash: hashOrgKey(accessKey),
+      keyId: randomBytes(6).toString('hex'),
+      orgId: PLATFORM_ORG,
+      role: PLATFORM_ROLE,
+      label: label.trim() || 'AutoMind owner',
+      createdAt: new Date(this.now()).toISOString(),
+      revokedAt: null,
+    };
+    await this.repo.saveOrgKey(record);
+    return { accessKey, record };
+  }
+
   async listKeys(orgId: string): Promise<Omit<OrgAccessKeyRecord, 'keyHash'>[]> {
     const keys = await this.repo.listOrgKeys(orgId);
     return keys.map(({ keyHash: _h, ...rest }) => rest);
@@ -215,7 +250,9 @@ export class OrgDashboardService {
     const rec = (await this.repo.listOrgKeys(orgId)).find((k) => k.keyId === keyId);
     if (!rec) throw new NotFoundError('Key not found.');
     await this.repo.saveOrgKey({ ...rec, revokedAt: new Date(this.now()).toISOString() });
-    await this.repo.removeMembership(orgId, orgKeyUid(orgId, keyId));
+    if (orgId !== PLATFORM_ORG) {
+      await this.repo.removeMembership(orgId, orgKeyUid(orgId, keyId));
+    }
     this.keyCache.delete(rec.keyHash);
   }
 
@@ -226,7 +263,12 @@ export class OrgDashboardService {
     const hit = this.keyCache.get(hash);
     if (hit && this.now() - hit.at < CACHE_MS) return hit.uid;
     const rec = await this.repo.getOrgKey(hash);
-    const uid = rec && rec.revokedAt === null ? orgKeyUid(rec.orgId, rec.keyId) : null;
+    const uid =
+      rec && rec.revokedAt === null
+        ? rec.orgId === PLATFORM_ORG
+          ? platformKeyUid(rec.keyId)
+          : orgKeyUid(rec.orgId, rec.keyId)
+        : null;
     this.keyCache.set(hash, { at: this.now(), uid });
     return uid;
   }
@@ -234,6 +276,12 @@ export class OrgDashboardService {
   // =================== session ===================
 
   private async member(uid: string, orgId: string): Promise<Membership> {
+    if (isPlatformUid(uid)) {
+      // AutoMind owner: admin of every company, without a membership doc.
+      const org = await this.repo.getOrganization(orgId);
+      if (!org) throw new NotFoundError('Organization not found.');
+      return { orgId, uid, role: 'org_admin', fleetScope: [], addedAt: org.createdAt };
+    }
     const m = await this.repo.getMembership(orgId, uid);
     if (!m) throw new ForbiddenError('You are not a member of this organization.');
     return m;
@@ -241,8 +289,24 @@ export class OrgDashboardService {
 
   /** Which company a dashboard key belongs to, and what it may see. */
   async session(uid: string): Promise<{
-    orgId: string; name: string; role: OrgRole; fleets: Fleet[];
+    orgId: string; name: string; role: OrgRole | typeof PLATFORM_ROLE; fleets: Fleet[];
+    platform: boolean;
+    companies: { orgId: string; name: string }[];
   }> {
+    if (isPlatformUid(uid)) {
+      const companies = (await this.repo.listOrganizations())
+        .map((o) => ({ orgId: o.orgId, name: o.name }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const first = companies[0];
+      return {
+        orgId: first?.orgId ?? '',
+        name: 'AutoMind',
+        role: PLATFORM_ROLE,
+        fleets: first ? await this.repo.listFleets(first.orgId) : [],
+        platform: true,
+        companies,
+      };
+    }
     const orgId = orgIdOfKeyUid(uid);
     if (!orgId) throw new ForbiddenError('Sign in with a company dashboard key.');
     const m = await this.member(uid, orgId);
@@ -253,7 +317,26 @@ export class OrgDashboardService {
       name: org.name,
       role: m.role,
       fleets: await this.orgs.listFleets(uid, orgId),
+      platform: false,
+      companies: [{ orgId, name: org.name }],
     };
+  }
+
+  /** Owner overview: every company with its headline numbers. */
+  async companies(uid: string) {
+    if (!isPlatformUid(uid)) throw new ForbiddenError('AutoMind owner key required.');
+    const out = [];
+    for (const o of await this.repo.listOrganizations()) {
+      const d = await this.dashboard(uid, o.orgId);
+      out.push({
+        orgId: o.orgId,
+        name: o.name,
+        createdAt: o.createdAt,
+        fleets: d.fleets.length,
+        ...d.totals,
+      });
+    }
+    return out.sort((a, b) => b.needsRepair - a.needsRepair || b.vehicles - a.vehicles);
   }
 
   // =================== dashboard ===================
@@ -416,6 +499,7 @@ export class OrgDashboardService {
     return {
       org: { orgId, name: org.name },
       role: m.role,
+      platform: isPlatformUid(uid),
       generatedAt: new Date(nowMs).toISOString(),
       staleAfterDays: STALE_AFTER_DAYS,
       totals: {
@@ -443,7 +527,10 @@ export class OrgDashboardService {
   // =================== vehicle detail ===================
 
   async vehicleDetail(uid: string, orgId: string, vehicleId: string) {
-    const access = await this.orgs.assertFleetVehicleAccess(uid, vehicleId, 'read');
+    const access = isPlatformUid(uid)
+      ? await this.repo.getVehicleFleet(vehicleId)
+      : await this.orgs.assertFleetVehicleAccess(uid, vehicleId, 'read');
+    if (!access) throw new ForbiddenError('This vehicle is not in any fleet.');
     if (access.orgId !== orgId) throw new ForbiddenError('This vehicle is not in this organization.');
     const vehicle = await this.repo.getVehicle(vehicleId);
     if (!vehicle) throw new NotFoundError('Vehicle not found.');
@@ -575,7 +662,13 @@ export class OrgDashboardService {
           blocked = true; // another company's car: never moved
           continue;
         }
-        await this.orgs.assignVehicle(uid, orgId, target.fleetId, car.vehicleId);
+        if (current && current.fleetId !== target.fleetId) {
+          await this.repo.removeFleetVehicle(current.fleetId, car.vehicleId);
+        }
+        await this.repo.addFleetVehicle({
+          orgId, fleetId: target.fleetId, vehicleId: car.vehicleId,
+          addedAt: new Date(this.now()).toISOString(),
+        });
         await this.snapshots.onEnrolled(car, orgId, target.fleetId);
         joined = true;
       }

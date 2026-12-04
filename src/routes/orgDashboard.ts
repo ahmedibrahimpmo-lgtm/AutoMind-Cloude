@@ -12,6 +12,12 @@
  *   GET  /v1/admin/companies/:orgId/keys        list keys (never the key)
  *   POST /v1/admin/companies/:orgId/keys        issue another key
  *   POST /v1/admin/companies/:orgId/keys/:keyId/revoke
+ *   POST /v1/admin/platform-keys                AutoMind owner key (all companies)
+ *   GET  /v1/admin/platform-keys
+ *   POST /v1/admin/platform-keys/:keyId/revoke
+ *
+ * AutoMind owner key only:
+ *   GET  /v1/platform/companies                 every company, headline numbers
  */
 
 import { Router } from 'express';
@@ -21,7 +27,7 @@ import { requirePrincipal } from '../middleware/principal';
 import { requireRole } from '../middleware/requireRole';
 import { BadRequestError } from '../domain/errors';
 import type { OrgRole } from '../domain/organization';
-import type { OrgDashboardService } from '../services/orgDashboardService';
+import { PLATFORM_ORG, type OrgDashboardService } from '../services/orgDashboardService';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -34,6 +40,11 @@ export function buildOrgDashboardRouter(deps: { dashboards: OrgDashboardService 
   r.get('/v1/dashboard/session', asyncRoute(async (req, res) => {
     const p = requirePrincipal(req);
     res.json({ status: 'ok', session: await d.session(p.uid) });
+  }));
+
+  r.get('/v1/platform/companies', asyncRoute(async (req, res) => {
+    const p = requirePrincipal(req);
+    res.json({ status: 'ok', companies: await d.companies(p.uid) });
   }));
 
   r.get('/v1/orgs/:orgId/dashboard', asyncRoute(async (req, res) => {
@@ -100,6 +111,28 @@ export function buildOrgDashboardRouter(deps: { dashboards: OrgDashboardService 
 
   r.post('/v1/admin/companies/:orgId/keys/:keyId/revoke', admin, asyncRoute(async (req, res) => {
     await d.revokeKey(req.params.orgId ?? '', req.params.keyId ?? '');
+    res.json({ status: 'ok' });
+  }));
+
+  r.post('/v1/admin/platform-keys', admin, asyncRoute(async (req, res) => {
+    const b: unknown = req.body ?? {};
+    const label = isRecord(b) && typeof b.label === 'string' ? b.label : 'AutoMind owner';
+    const { accessKey, record } = await d.issuePlatformKey(label);
+    const { keyHash: _h, ...safe } = record;
+    res.status(201).json({
+      status: 'ok',
+      accessKey,
+      key: safe,
+      noteAr: 'مفتاح المالك يرى كل الشركات. احفظه الآن: لن يظهر مرة أخرى.',
+    });
+  }));
+
+  r.get('/v1/admin/platform-keys', admin, asyncRoute(async (_req, res) => {
+    res.json({ status: 'ok', keys: await d.listKeys(PLATFORM_ORG) });
+  }));
+
+  r.post('/v1/admin/platform-keys/:keyId/revoke', admin, asyncRoute(async (req, res) => {
+    await d.revokeKey(PLATFORM_ORG, req.params.keyId ?? '');
     res.json({ status: 'ok' });
   }));
 
