@@ -8,7 +8,7 @@
 import type { NextFunction, Request, Response } from 'express';
 
 import type { AppConfig } from '../config';
-import type { Principal } from '../domain/principal';
+import type { Principal, Role } from '../domain/principal';
 import { UnauthorizedError } from '../domain/errors';
 import type { UserService } from '../services/userService';
 
@@ -28,6 +28,16 @@ export function createPrincipalMiddleware(
         // A company dashboard key: an ordinary user whose only access is
         // its org membership. Never service, never admin.
         req.principal = { uid: req.uid, roles: ['user'], method: 'orgkey' };
+        next();
+        return;
+      }
+
+      if (req.authKind === 'firebase' && config.authMode !== 'none') {
+        // REQ-SEC-001: a verified Firebase identity, in either real mode.
+        const uid = req.uid;
+        if (!uid) throw new UnauthorizedError('Missing verified uid.');
+        const record = await cachedUser(users, uid);
+        req.principal = { uid, roles: record.roles, method: 'firebase' };
         next();
         return;
       }
@@ -56,13 +66,9 @@ export function createPrincipalMiddleware(
                 { uid: 'service', roles: ['service'], method: 'apikey' };
           break;
 
-        case 'firebase': {
-          const uid = req.uid;
-          if (!uid) throw new UnauthorizedError('Missing verified uid.');
-          const record = await users.ensureUser(uid);
-          p = { uid, roles: record.roles, method: 'firebase' };
-          break;
-        }
+        case 'firebase':
+          // Handled above; any other credential is not valid here.
+          throw new UnauthorizedError('Missing verified uid.');
       }
 
       req.principal = p;
@@ -71,6 +77,26 @@ export function createPrincipalMiddleware(
       next(err);
     }
   };
+}
+
+/**
+ * Roles change rarely; reading the user document on every request would
+ * spend the database quota on nothing. Cached per instance for 5 minutes.
+ */
+const USER_TTL_MS = 5 * 60_000;
+const userCache = new Map<string, { at: number; roles: readonly Role[] }>();
+
+async function cachedUser(
+  users: UserService,
+  uid: string,
+): Promise<{ roles: readonly Role[] }> {
+  const hit = userCache.get(uid);
+  if (hit && Date.now() - hit.at < USER_TTL_MS) return hit;
+  const record = await users.ensureUser(uid);
+  const entry = { at: Date.now(), roles: record.roles };
+  if (userCache.size > 10_000) userCache.clear();
+  userCache.set(uid, entry);
+  return entry;
 }
 
 /** Throws rather than returning undefined, so routes stay clean. */

@@ -18,7 +18,7 @@ import express, { type Express } from 'express';
 import cors from 'cors';
 
 import { loadConfig, type AppConfig } from './config';
-import { createAuthMiddleware } from './middleware/auth';
+import { createAuthMiddleware, type IdTokenVerifier } from './middleware/auth';
 import { createPrincipalMiddleware } from './middleware/principal';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { buildRouter } from './routes';
@@ -37,7 +37,12 @@ import { DiagnosisService } from './services/diagnosisService';
 import { SyncService } from './services/syncService';
 import { VehicleStateService } from './services/vehicleStateService';
 
-import { AuthService } from './services/authService';
+import {
+  AuthService,
+  LEGACY_SERVICE_OWNER,
+  type ClaimPolicy,
+} from './services/authService';
+import * as admin from 'firebase-admin';
 import { UserService } from './services/userService';
 import { VehicleService } from './services/vehicleService';
 import { VehicleStatusEngine } from './services/vehicleStatusEngine';
@@ -196,7 +201,34 @@ function createCompletionPort(config: AppConfig): CompletionPort {
   return new AnthropicCompletionPort(config.ai.apiKey, config.ai.model);
 }
 
-export function createApp(config: AppConfig = loadConfig()): Express {
+/** Test seams; production uses Firebase for both. */
+export interface AppOverrides {
+  readonly idTokens?: IdTokenVerifier;
+  readonly claimable?: ClaimPolicy;
+}
+
+/**
+ * REQ-SEC-002: a car may move from its old owner to the caller holding
+ * its token when the old owner is the legacy shared key, or an anonymous
+ * Firebase account (the same phone, now signed in with its number).
+ */
+function firebaseClaimPolicy(): ClaimPolicy {
+  return async (ownerUid) => {
+    if (ownerUid === LEGACY_SERVICE_OWNER) return true;
+    try {
+      if (admin.apps.length === 0) admin.initializeApp();
+      const user = await admin.auth().getUser(ownerUid);
+      return user.providerData.length === 0; // anonymous account
+    } catch {
+      return false;
+    }
+  };
+}
+
+export function createApp(
+  config: AppConfig = loadConfig(),
+  overrides: AppOverrides = {},
+): Express {
   // ---- adapters ----
   const repo = createRepository(config);
   const platformRepo = createPlatformRepository(config);
@@ -208,6 +240,8 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   const auth = new AuthService(
     platformRepo,
     config.allowUnregisteredVehicleTokens,
+    overrides.claimable ??
+      (config.storageDriver === 'firestore' ? firebaseClaimPolicy() : undefined),
   );
 
   // ---- module 13: fleet cohorts (50k-car comparison) ----
@@ -377,7 +411,7 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   );
 
   // Everything below requires a credential and a resolved principal.
-  app.use(createAuthMiddleware(config, dashboards));
+  app.use(createAuthMiddleware(config, dashboards, overrides.idTokens));
   app.use(createPrincipalMiddleware(config, users));
 
   // Throttling after principal resolution: per-uid, else per-IP.

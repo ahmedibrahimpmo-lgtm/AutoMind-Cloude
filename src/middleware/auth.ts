@@ -7,6 +7,13 @@
  *   apikey   - shared bearer secret (simple, real, sufficient for v1)
  *   firebase - verifies a Firebase Auth ID token
  *   none     - LOCAL DEV ONLY; refuses to run under NODE_ENV=production
+ *
+ * REQ-SEC-001: in apikey mode a Firebase ID token (a JWT) is ALSO
+ * accepted and becomes a per-user principal — the phone app's own
+ * identity (anonymous or phone sign-in) instead of the shared key that
+ * any APK leaks. The shared app key keeps working only while
+ * LEGACY_APP_KEY is not "off", so old builds survive the switch-over and
+ * the key can then be retired without redeploying.
  */
 
 import type { NextFunction, Request, Response } from 'express';
@@ -46,7 +53,29 @@ export interface OrgKeyResolver {
   resolveKey(raw: string): Promise<string | null>;
 }
 
-export function createAuthMiddleware(config: AppConfig, orgKeys?: OrgKeyResolver) {
+/** Verifies a Firebase ID token; throws when it is invalid or expired. */
+export interface IdTokenVerifier {
+  verify(idToken: string): Promise<{ uid: string }>;
+}
+
+export const firebaseIdTokenVerifier: IdTokenVerifier = {
+  async verify(idToken) {
+    if (admin.apps.length === 0) admin.initializeApp();
+    const decoded = await admin.auth().verifyIdToken(idToken);
+    return { uid: decoded.uid };
+  },
+};
+
+/** A Firebase ID token is a JWT: three base64url parts, header first. */
+export function looksLikeIdToken(token: string): boolean {
+  return token.startsWith('eyJ') && token.split('.').length === 3;
+}
+
+export function createAuthMiddleware(
+  config: AppConfig,
+  orgKeys?: OrgKeyResolver,
+  verifier: IdTokenVerifier = firebaseIdTokenVerifier,
+) {
   if (config.authMode === 'none' && process.env.NODE_ENV === 'production') {
     throw new Error('AUTH_MODE=none is forbidden in production.');
   }
@@ -79,8 +108,20 @@ export function createAuthMiddleware(config: AppConfig, orgKeys?: OrgKeyResolver
       }
 
       if (config.authMode === 'apikey') {
+        // REQ-SEC-001: the app's own per-user identity.
+        if (looksLikeIdToken(token)) {
+          const { uid } = await verifier.verify(token);
+          req.uid = uid;
+          req.authKind = 'firebase';
+          next();
+          return;
+        }
         // REQ-ADMIN-001: two distinct credentials, two distinct role sets.
-        if (config.apiKey && safeEquals(token, config.apiKey)) {
+        if (
+          config.legacyAppKey &&
+          config.apiKey &&
+          safeEquals(token, config.apiKey)
+        ) {
           req.authKind = 'apikey';
           next();
           return;
@@ -94,9 +135,8 @@ export function createAuthMiddleware(config: AppConfig, orgKeys?: OrgKeyResolver
       }
 
       // firebase mode
-      if (admin.apps.length === 0) admin.initializeApp();
-      const decoded = await admin.auth().verifyIdToken(token);
-      req.uid = decoded.uid;
+      const { uid } = await verifier.verify(token);
+      req.uid = uid;
       req.authKind = 'firebase';
       next();
     } catch (err) {

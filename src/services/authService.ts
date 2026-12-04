@@ -28,10 +28,34 @@ export interface VehicleAccess {
   readonly record: VehicleTokenRecord | null;
 }
 
+/** Owner uid the shared app key registers cars under (legacy builds). */
+export const LEGACY_SERVICE_OWNER = 'service';
+
+/**
+ * REQ-SEC-002: a personal scratch token for a signed-in phone that has
+ * not registered its car yet: `vtu_<uid>` or `vtu_<uid>_<suffix>`. It is
+ * unregistered, but scoped to its owner, so one user's test scans are
+ * never visible to another (the old shared demo token was).
+ */
+export function isPersonalScratchToken(token: string, uid: string): boolean {
+  const base = `vtu_${uid}`;
+  return token === base || token.startsWith(`${base}_`);
+}
+
+/**
+ * Decides whether a car registered under [ownerUid] may move to the
+ * caller who proves possession of its token. True for the legacy shared
+ * owner; the app wires in a check for anonymous Firebase accounts, so a
+ * driver who later signs in with a phone number keeps their cars.
+ */
+export type ClaimPolicy = (ownerUid: string) => Promise<boolean>;
+
 export class AuthService {
   constructor(
     private readonly repo: VehicleRepository,
     private readonly allowUnregisteredTokens: boolean,
+    private readonly claimable: ClaimPolicy = async (owner) =>
+      owner === LEGACY_SERVICE_OWNER,
   ) {}
 
   /** REQ-AUTH-003: cryptographically random, URL-safe pairing credential. */
@@ -72,6 +96,12 @@ export class AuthService {
         // Legacy/unmanaged token. Permitted only for platform callers.
         return { vehicleToken, record: null };
       }
+      if (
+        principal.method === 'firebase' &&
+        isPersonalScratchToken(vehicleToken, principal.uid)
+      ) {
+        return { vehicleToken, record: null };
+      }
       throw new NotFoundError('Unknown vehicle token.');
     }
 
@@ -82,10 +112,34 @@ export class AuthService {
     if (isPrivileged(principal)) return { vehicleToken, record };
 
     if (record.ownerUid !== principal.uid) {
+      // REQ-SEC-002: migration. A car registered by an old build (shared
+      // key) or by the phone's earlier anonymous identity moves to the
+      // signed-in caller who holds its secret token — once, atomically
+      // enough for a single-phone credential.
+      if (
+        principal.method === 'firebase' &&
+        (await this.claimable(record.ownerUid))
+      ) {
+        const claimed = await this.transferOwnership(record, principal.uid);
+        return { vehicleToken, record: claimed };
+      }
       throw new ForbiddenError('You do not own this vehicle.');
     }
 
     return { vehicleToken, record };
+  }
+
+  private async transferOwnership(
+    record: VehicleTokenRecord,
+    newOwner: string,
+  ): Promise<VehicleTokenRecord> {
+    const vehicle = await this.repo.getVehicle(record.vehicleId);
+    if (vehicle && vehicle.ownerUid !== newOwner) {
+      await this.repo.createVehicle({ ...vehicle, ownerUid: newOwner });
+    }
+    const claimed: VehicleTokenRecord = { ...record, ownerUid: newOwner };
+    await this.repo.saveVehicleToken(claimed);
+    return claimed;
   }
 
   /** Resolves the owner of a token, or null when unregistered. */

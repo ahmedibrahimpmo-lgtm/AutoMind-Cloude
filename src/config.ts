@@ -22,6 +22,11 @@ export interface AppConfig {
    * moves to Firebase Auth.
    */
   readonly allowUnregisteredVehicleTokens: boolean;
+  /**
+   * REQ-SEC-001: accept the shared AUTOMIND_API_KEY from old app builds.
+   * Default true; set LEGACY_APP_KEY=off once every phone has updated.
+   */
+  readonly legacyAppKey: boolean;
   readonly notificationTransport: NotificationTransportKind;
   readonly port: number;
   readonly ai: {
@@ -94,6 +99,11 @@ export function loadConfig(): AppConfig {
     }
   }
 
+  // REQ-SEC-001: the shared app key baked into old builds. "off" retires
+  // it: only per-user Firebase identities (and the admin / dashboard keys)
+  // are accepted after that.
+  const legacyAppKey = (process.env.LEGACY_APP_KEY ?? 'on') !== 'off';
+
   const allowUnregisteredVehicleTokens =
     (process.env.ALLOW_UNREGISTERED_VEHICLE_TOKENS ?? 'true') === 'true';
 
@@ -109,6 +119,7 @@ export function loadConfig(): AppConfig {
     apiKey,
     adminApiKey,
     allowUnregisteredVehicleTokens,
+    legacyAppKey,
     notificationTransport,
     port,
     ai: {
