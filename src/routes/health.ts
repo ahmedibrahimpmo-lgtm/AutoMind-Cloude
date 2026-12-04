@@ -224,7 +224,7 @@ export function buildHealthRouter(deps: HealthRouteDeps): Router {
         a.score,
         readiness,
         strain,
-        top ? { ar: top.titleAr, en: top.titleEn } : null,
+        top ? { ar: top.titleAr, en: top.titleEn, eg: top.titleEg } : null,
       );
 
       res.json({

@@ -16,6 +16,8 @@ import { CONDITION_TIPS, hasSpecificTip, tipForCode } from './domain/improvement
 import type { DiagnosisReport } from './domain/types';
 import type { TripRecord } from './domain/trip';
 import { parseTripSubmission } from './services/tripService';
+import { withEgyptian } from './domain/improvementEgyptian';
+import { tipForMaintenance } from './domain/improvement';
 
 const report = (code: string, severity: DiagnosisReport['severity']): DiagnosisReport => ({
   code,
@@ -232,4 +234,33 @@ test('POST /v1/vehicles/:token/today end to end', async () => {
   } finally {
     server.close();
   }
+});
+
+test('Egyptian: every catalogue plan, step and verdict has its Egyptian copy', () => {
+  const codes = ['P0420', 'P0171', 'P0172', 'P0304', 'P0128', 'P0011', 'P0101', 'P0111',
+    'P0116', 'P0121', 'P0135', 'P0325', 'P0335', 'P0340', 'P0401', 'P0455', 'P0500',
+    'P0505', 'P0562', 'P0700', 'B1234'];
+  const entries = [
+    ...codes.map((c) => tipForCode(c)),
+    ...Object.values(CONDITION_TIPS),
+    tipForMaintenance('تغيير الزيت', true, ''),
+  ];
+  for (const raw of entries) {
+    const t = withEgyptian(raw);
+    assert.ok(t.titleEg && t.meaningEg && t.verifyEg, `missing Egyptian for: ${t.titleAr}`);
+    for (const s of t.steps) assert.ok(s.eg && s.detailEg, `missing Egyptian step: ${s.ar}`);
+  }
+  assert.match(withEgyptian(tipForCode('P0420')).titleEg!, /الشكمان/);
+
+  // Plans built by the service carry it too, and the verdict speaks Egyptian.
+  const reports = [report('P0420', 'WARNING')];
+  const health = scorer.compute(reports, [], null);
+  const readiness = daily.readiness(reports, [], { ...NO_LIVE, batteryVolts: 11.8, rpm: 0 });
+  const strain = daily.strain([]);
+  const { plans } = improver.build(health, reports, [], readiness, strain);
+  assert.ok(plans[0]!.titleEg);
+  assert.equal(plans[0]!.id, 'fault:P0420');
+  const v = daily.verdict(health, readiness, strain, { ar: plans[0]!.titleAr, en: plans[0]!.titleEn, eg: plans[0]!.titleEg });
+  assert.match(v.eg, /^عربيتك ماشية، والأهم دلوقتي: الشكمان/);
+  assert.equal(daily.verdict(scorer.compute([], [], null), daily.readiness([], [], NO_LIVE), strain, null).eg, 'عربيتك جاهزة للطريق.');
 });

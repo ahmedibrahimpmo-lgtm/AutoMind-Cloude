@@ -22,6 +22,9 @@ export interface ImproveStep {
   readonly detailAr: string;
   readonly detailEn: string;
   readonly who: StepActor;
+  /** Egyptian Arabic (REQ-L10N-EG-002); absent = use the formal Arabic. */
+  readonly eg?: string;
+  readonly detailEg?: string;
 }
 
 export interface TipEntry {
@@ -32,6 +35,10 @@ export interface TipEntry {
   readonly steps: readonly ImproveStep[];
   readonly verifyAr: string;
   readonly verifyEn: string;
+  /** Egyptian Arabic (REQ-L10N-EG-002); absent = use the formal Arabic. */
+  readonly titleEg?: string;
+  readonly meaningEg?: string;
+  readonly verifyEg?: string;
 }
 
 /** One concrete thing to improve, as returned to the app. */
@@ -566,6 +573,11 @@ export function tipForMaintenance(
   noteAr: string,
 ): TipEntry {
   return {
+    titleEg: overdue ? `صيانة متأخرة: ${taskNameAr}` : `صيانة جاية: ${taskNameAr}`,
+    meaningEg: noteAr || (overdue
+      ? 'تأخير الصيانة بيقصّر عمر القطع ويغلّي التصليح بعدين.'
+      : 'ميعاد الصيانة دي قرّب.'),
+    verifyEg: 'الخطة هتختفي أول ما تسجّل الصيانة.',
     titleAr: overdue ? `صيانة متأخرة: ${taskNameAr}` : `صيانة قريبة: ${taskNameAr}`,
     titleEn: overdue ? 'Overdue maintenance' : 'Maintenance due soon',
     meaningAr: noteAr || (overdue
@@ -575,10 +587,18 @@ export function tipForMaintenance(
       ? 'Delaying scheduled maintenance shortens part life and raises repair cost later.'
       : 'This service is coming up.',
     steps: [
-      step(`احجز ${taskNameAr}`, 'Book this service',
-        'في أقرب ورشة تثق بها.', 'At the nearest workshop you trust.', 'WORKSHOP'),
-      step('سجّل الصيانة في التطبيق', 'Log the service in the app',
-        'حتى يُحسب الموعد القادم بدقة.', 'So the next due date is calculated accurately.', 'APP'),
+      {
+        ...step(`احجز ${taskNameAr}`, 'Book this service',
+          'في أقرب ورشة تثق بها.', 'At the nearest workshop you trust.', 'WORKSHOP'),
+        eg: `احجز ${taskNameAr}`,
+        detailEg: 'في أقرب ورشة بتثق فيها.',
+      },
+      {
+        ...step('سجّل الصيانة في التطبيق', 'Log the service in the app',
+          'حتى يُحسب الموعد القادم بدقة.', 'So the next due date is calculated accurately.', 'APP'),
+        eg: 'سجّل الصيانة في التطبيق',
+        detailEg: 'عشان الميعاد الجاي يتحسب صح.',
+      },
     ],
     verifyAr: 'تختفي الخطة فور تسجيل الصيانة.',
     verifyEn: 'This plan disappears as soon as the service is logged.',

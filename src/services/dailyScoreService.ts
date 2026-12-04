@@ -209,12 +209,13 @@ export class DailyScoreService {
     health: HealthScore,
     readiness: ReadinessScore,
     strain: StrainScore,
-    topPlanTitle: { ar: string; en: string } | null,
-  ): { ar: string; en: string; level: ScoreLevel } {
+    topPlanTitle: { ar: string; en: string; eg?: string } | null,
+  ): { ar: string; en: string; eg: string; level: ScoreLevel } {
     if (readiness.issues.some((i) => i.key === 'CRITICAL_FAULT')) {
       return {
         ar: 'لا تسافر بالسيارة قبل إصلاح العطل الحرج.',
         en: 'Do not take the car on a trip before the critical fault is repaired.',
+        eg: 'متسافرش بالعربية قبل ما العطل الخطير يتصلّح.',
         level: 'BAD',
       };
     }
@@ -222,6 +223,7 @@ export class DailyScoreService {
       return {
         ar: 'حرارة المحرك مرتفعة. أوقف السيارة ودعها تبرد.',
         en: 'Engine temperature is high. Stop the car and let it cool.',
+        eg: 'حرارة الموتور عالية. اركن العربية وسيبها تبرد.',
         level: 'BAD',
       };
     }
@@ -236,17 +238,20 @@ export class DailyScoreService {
         ? {
             ar: `سيارتك تمشي، والأهم الآن: ${topPlanTitle.ar}.`,
             en: `Your car is drivable. Most important now: ${topPlanTitle.en}.`,
+            eg: `عربيتك ماشية، والأهم دلوقتي: ${topPlanTitle.eg ?? topPlanTitle.ar}.`,
             level,
           }
         : {
             ar: 'سيارتك تمشي، لكن بعض البنود تحتاج انتباهك.',
             en: 'Your car is drivable, but a few items need attention.',
+            eg: 'عربيتك ماشية، بس فيه كام حاجة محتاجة تاخد بالك منها.',
             level,
           };
     }
     return {
       ar: 'سيارتك جاهزة للطريق.',
       en: 'Your car is ready for the road.',
+      eg: 'عربيتك جاهزة للطريق.',
       level: 'GOOD',
     };
   }

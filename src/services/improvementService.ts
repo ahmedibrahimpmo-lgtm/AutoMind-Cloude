@@ -22,6 +22,7 @@ import {
   type ImproveArea,
   type ScoreLevel,
 } from '../domain/improvement';
+import { withEgyptian } from '../domain/improvementEgyptian';
 import type { HealthScore } from './healthScoreService';
 import type { ReadinessScore, StrainScore } from './dailyScoreService';
 
@@ -133,7 +134,8 @@ export class ImprovementService {
 
     drafts.sort((a, b) => a.group - b.group || b.plan.gain - a.plan.gain);
     const plans: ImprovementPlan[] = drafts.map((d, i) => ({
-      ...d.plan,
+      // REQ-L10N-EG-002: every plan carries its Egyptian copy.
+      ...withEgyptian(d.plan),
       priority: i + 1,
     }));
 
