@@ -30,7 +30,27 @@ export interface RegisteredVehicle {
   readonly created: boolean;
 }
 
+/** Notified after a vehicle is created or its registration changes. */
+export type VehicleListener = (v: VehicleRecord, created: boolean) => Promise<void>;
+
 export class VehicleService {
+  private readonly listeners: VehicleListener[] = [];
+
+  /** Late binding: services built after this one subscribe here. */
+  onRegistered(listener: VehicleListener): void {
+    this.listeners.push(listener);
+  }
+
+  private async notify(v: VehicleRecord, created: boolean): Promise<void> {
+    for (const l of this.listeners) {
+      try {
+        await l(v, created);
+      } catch (err) {
+        console.error('[vehicles] listener failed:', (err as Error).message);
+      }
+    }
+  }
+
   constructor(
     private readonly repo: VehicleRepository,
     private readonly auth: AuthService,
@@ -87,6 +107,7 @@ export class VehicleService {
           existing = { ...existing, fuelType: reg.fuelType };
           await this.repo.createVehicle(existing);
           await this.joinCohorts(existing, true);
+          await this.notify(existing, false);
         }
         const live = (await this.repo.listVehicleTokens(existing.vehicleId))
           .filter((t) => t.revokedAt === null)
@@ -116,6 +137,7 @@ export class VehicleService {
     );
 
     await this.joinCohorts(vehicle, false);
+    await this.notify(vehicle, true);
 
     return { vehicle, token, created: true };
   }

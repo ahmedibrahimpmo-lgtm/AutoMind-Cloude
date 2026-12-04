@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>AutoMind Fleet</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Sign in -->
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="login-card" autocomplete="off">
+      <div class="brand"><span class="logo">◆</span> AutoMind <b>Fleet</b></div>
+      <h1 data-t="signin_title"></h1>
+      <p class="muted" data-t="signin_hint"></p>
+      <label for="key" data-t="key_label"></label>
+      <input id="key" type="password" spellcheck="false" placeholder="ok_…" required>
+      <label class="check"><input id="remember" type="checkbox"> <span data-t="remember"></span></label>
+      <button type="submit" class="btn primary" data-t="signin"></button>
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="button" class="link lang-toggle" data-t="lang_switch"></button>
+    </form>
+  </section>
+
+  <!-- Dashboard -->
+  <section id="app" hidden>
+    <header class="topbar">
+      <div class="brand"><span class="logo">◆</span> AutoMind <b>Fleet</b></div>
+      <div class="org"><span id="org-name"></span><span id="org-role" class="pill"></span></div>
+      <div class="actions">
+        <span id="updated" class="muted small"></span>
+        <button id="refresh" class="btn ghost" data-t="refresh"></button>
+        <button id="enroll-open" class="btn ghost" data-t="add_cars"></button>
+        <button class="btn ghost lang-toggle" data-t="lang_switch"></button>
+        <button id="signout" class="btn ghost" data-t="signout"></button>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div id="banner" class="banner" hidden></div>
+
+      <section class="kpis" id="kpis"></section>
+
+      <section class="panel">
+        <div class="panel-head"><h2 data-t="health_mix"></h2><span class="muted small" id="mix-note"></span></div>
+        <div id="mix" class="mix"></div>
+        <div id="mix-legend" class="legend"></div>
+      </section>
+
+      <div class="grid2">
+        <section class="panel">
+          <div class="panel-head"><h2 data-t="repair_queue"></h2><span class="muted small" data-t="repair_queue_hint"></span></div>
+          <div id="queue"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2 data-t="top_faults"></h2><span class="muted small" data-t="top_faults_hint"></span></div>
+          <div id="faults"></div>
+        </section>
+      </div>
+
+      <div class="grid2">
+        <section class="panel">
+          <div class="panel-head"><h2 data-t="fleets"></h2></div>
+          <div id="fleets"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2 data-t="models"></h2></div>
+          <div id="models"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2 data-t="all_cars"></h2>
+          <button id="export" class="btn ghost small" data-t="export_csv"></button>
+        </div>
+        <div class="filters">
+          <input id="search" type="search" data-tp="search_ph">
+          <div id="chips" class="chips"></div>
+          <select id="fleet-filter"></select>
+          <label class="check"><input id="stale-only" type="checkbox"> <span data-t="stale_only"></span></label>
+        </div>
+        <div class="table-wrap">
+          <table class="cars">
+            <thead><tr id="cars-head"></tr></thead>
+            <tbody id="cars-body"></tbody>
+          </table>
+        </div>
+        <div class="pager"><button id="prev" class="btn ghost small">‹</button><span id="page-info" class="muted small"></span><button id="next" class="btn ghost small">›</button></div>
+      </section>
+
+      <p class="muted small foot" data-t="footnote"></p>
+    </main>
+  </section>
+
+  <!-- Car detail -->
+  <aside id="drawer" class="drawer" hidden aria-modal="true" role="dialog">
+    <div class="drawer-card">
+      <button id="drawer-close" class="btn ghost close" aria-label="close">✕</button>
+      <div id="drawer-body"></div>
+    </div>
+  </aside>
+
+  <!-- Enroll -->
+  <aside id="enroll" class="drawer" hidden aria-modal="true" role="dialog">
+    <form id="enroll-form" class="drawer-card narrow">
+      <button type="button" id="enroll-close" class="btn ghost close" aria-label="close">✕</button>
+      <h2 data-t="add_cars"></h2>
+      <p class="muted" data-t="enroll_hint"></p>
+      <label for="enroll-fleet" data-t="fleet"></label>
+      <select id="enroll-fleet"></select>
+      <label for="enroll-vins" data-t="vins"></label>
+      <textarea id="enroll-vins" rows="10" spellcheck="false" placeholder="JMBSNCY1XC0000001&#10;JMBSNCY1XC0000002"></textarea>
+      <button type="submit" class="btn primary" data-t="add"></button>
+      <div id="enroll-result"></div>
+    </form>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>

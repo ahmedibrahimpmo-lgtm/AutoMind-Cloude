@@ -31,6 +31,12 @@ import type {
   Organization, Fleet, Membership, FleetVehicle,
 } from '../domain/organization';
 import { NotFoundError } from '../domain/errors';
+import type {
+  OrgAccessKeyRecord,
+  PendingEnrollment,
+  SnapshotTripDelta,
+  VehicleSnapshot,
+} from '../domain/fleetSnapshot';
 import type { PlatformRepository } from './platform';
 
 function deviceDocId(token: string): string {
@@ -498,5 +504,146 @@ export class FirestorePlatformRepository implements PlatformRepository {
 
   async putOtaConfig(config: OtaConfig): Promise<void> {
     await this.db.collection('platformConfig').doc('ota').set(config);
+  }
+
+  // ---------------- Fleet dashboard (REQ-FLEETDASH-002) ----------------
+  // Layout: fleetSnapshots/{vehicleId}, orgAccessKeys/{sha256(key)},
+  // orgEnrollments/{VIN}. Every write is a merge so concurrent scan and
+  // trip updates never erase each other's fields; counters use increment.
+  // Patches are flat (no nested maps), so merge semantics are exact.
+
+  private snapshotRef(vehicleId: string) {
+    return this.db.collection('fleetSnapshots').doc(vehicleId);
+  }
+
+  async mergeVehicleSnapshot(
+    vehicleId: string,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void> {
+    await this.snapshotRef(vehicleId).set({ ...patch, vehicleId }, { merge: true });
+  }
+
+  async addSnapshotTrip(
+    vehicleId: string,
+    delta: SnapshotTripDelta,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void> {
+    const inc = admin.firestore.FieldValue.increment;
+    await this.snapshotRef(vehicleId).set(
+      {
+        ...patch,
+        vehicleId,
+        tripCount: inc(1),
+        tripKm: inc(delta.km),
+        fuelLitres: inc(delta.fuelLitres),
+        fuelKm: inc(delta.fuelKm),
+      },
+      { merge: true },
+    );
+  }
+
+  async addSnapshotScan(
+    vehicleId: string,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void> {
+    await this.snapshotRef(vehicleId).set(
+      { ...patch, vehicleId, scanCount: admin.firestore.FieldValue.increment(1) },
+      { merge: true },
+    );
+  }
+
+  private static readSnapshot(d: Record<string, unknown>): VehicleSnapshot {
+    const num = (v: unknown, dflt: number) => (typeof v === 'number' ? v : dflt);
+    const str = (v: unknown) => (typeof v === 'string' ? v : null);
+    return {
+      vehicleId: String(d.vehicleId ?? ''),
+      make: String(d.make ?? ''),
+      model: String(d.model ?? ''),
+      year: num(d.year, 0),
+      vin: str(d.vin),
+      fuelType: str(d.fuelType),
+      orgId: str(d.orgId),
+      fleetId: str(d.fleetId),
+      score: typeof d.score === 'number' ? d.score : null,
+      band: (str(d.band) as VehicleSnapshot['band']) ?? null,
+      status: (str(d.status) as VehicleSnapshot['status']) ?? null,
+      faultCount: num(d.faultCount, 0),
+      criticalFaults: num(d.criticalFaults, 0),
+      warningFaults: num(d.warningFaults, 0),
+      faults: Array.isArray(d.faults) ? (d.faults as VehicleSnapshot['faults']) : [],
+      lastDiagnosticAt: str(d.lastDiagnosticAt),
+      scanCount: num(d.scanCount, 0),
+      tripCount: num(d.tripCount, 0),
+      tripKm: num(d.tripKm, 0),
+      fuelLitres: num(d.fuelLitres, 0),
+      fuelKm: num(d.fuelKm, 0),
+      lastTripAt: str(d.lastTripAt),
+      lastOdometerKm: typeof d.lastOdometerKm === 'number' ? d.lastOdometerKm : null,
+      lastSeenAt: str(d.lastSeenAt),
+      updatedAt: String(d.updatedAt ?? ''),
+    };
+  }
+
+  async getVehicleSnapshot(vehicleId: string): Promise<VehicleSnapshot | null> {
+    const s = await this.snapshotRef(vehicleId).get();
+    return s.exists
+      ? FirestorePlatformRepository.readSnapshot(s.data() as Record<string, unknown>)
+      : null;
+  }
+
+  async listOrgSnapshots(orgId: string): Promise<VehicleSnapshot[]> {
+    const s = await this.db
+      .collection('fleetSnapshots')
+      .where('orgId', '==', orgId)
+      .get();
+    return s.docs.map((d) =>
+      FirestorePlatformRepository.readSnapshot(d.data() as Record<string, unknown>),
+    );
+  }
+
+  async saveOrgKey(rec: OrgAccessKeyRecord): Promise<void> {
+    await this.db.collection('orgAccessKeys').doc(rec.keyHash).set(rec);
+  }
+
+  async getOrgKey(keyHash: string): Promise<OrgAccessKeyRecord | null> {
+    const s = await this.db.collection('orgAccessKeys').doc(keyHash).get();
+    return s.exists ? (s.data() as OrgAccessKeyRecord) : null;
+  }
+
+  async listOrgKeys(orgId: string): Promise<OrgAccessKeyRecord[]> {
+    const s = await this.db
+      .collection('orgAccessKeys')
+      .where('orgId', '==', orgId)
+      .get();
+    return s.docs.map((d) => d.data() as OrgAccessKeyRecord);
+  }
+
+  async putPendingEnrollment(p: PendingEnrollment): Promise<void> {
+    await this.db.collection('orgEnrollments').doc(p.vin).set(p);
+  }
+
+  async getPendingEnrollment(vin: string): Promise<PendingEnrollment | null> {
+    const s = await this.db.collection('orgEnrollments').doc(vin).get();
+    return s.exists ? (s.data() as PendingEnrollment) : null;
+  }
+
+  async deletePendingEnrollment(vin: string): Promise<void> {
+    await this.db.collection('orgEnrollments').doc(vin).delete();
+  }
+
+  async listPendingEnrollments(orgId: string): Promise<PendingEnrollment[]> {
+    const s = await this.db
+      .collection('orgEnrollments')
+      .where('orgId', '==', orgId)
+      .get();
+    return s.docs.map((d) => d.data() as PendingEnrollment);
+  }
+
+  async findVehiclesByVin(vin: string): Promise<VehicleRecord[]> {
+    const s = await this.db
+      .collection('vehicleRegistry')
+      .where('vin', '==', vin)
+      .get();
+    return s.docs.map((d) => d.data() as VehicleRecord);
   }
 }

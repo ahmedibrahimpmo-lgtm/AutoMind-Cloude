@@ -14,7 +14,8 @@
 
 export type Role = 'admin' | 'service' | 'user';
 
-export type AuthMethod = 'firebase' | 'apikey' | 'adminkey' | 'dev';
+/** orgkey = a company dashboard key (REQ-FLEETDASH-005). */
+export type AuthMethod = 'firebase' | 'apikey' | 'adminkey' | 'orgkey' | 'dev';
 
 export interface Principal {
   readonly uid: string;

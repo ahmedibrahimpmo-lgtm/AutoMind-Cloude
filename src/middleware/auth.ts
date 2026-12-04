@@ -41,7 +41,12 @@ function bearer(req: Request): string | null {
   return token;
 }
 
-export function createAuthMiddleware(config: AppConfig) {
+/** Resolves a company dashboard key to its membership uid, or null. */
+export interface OrgKeyResolver {
+  resolveKey(raw: string): Promise<string | null>;
+}
+
+export function createAuthMiddleware(config: AppConfig, orgKeys?: OrgKeyResolver) {
   if (config.authMode === 'none' && process.env.NODE_ENV === 'production') {
     throw new Error('AUTH_MODE=none is forbidden in production.');
   }
@@ -60,6 +65,18 @@ export function createAuthMiddleware(config: AppConfig) {
 
       const token = bearer(req);
       if (!token) throw new AuthError('Missing bearer token.');
+
+      // REQ-FLEETDASH-005: company dashboard keys, in every auth mode.
+      // A third credential, separate from the app key and the admin key:
+      // it only ever acts as a member of its own organization.
+      if (orgKeys && token.startsWith('ok_')) {
+        const uid = await orgKeys.resolveKey(token);
+        if (!uid) throw new AuthError('Invalid or revoked dashboard key.');
+        req.uid = uid;
+        req.authKind = 'orgkey';
+        next();
+        return;
+      }
 
       if (config.authMode === 'apikey') {
         // REQ-ADMIN-001: two distinct credentials, two distinct role sets.

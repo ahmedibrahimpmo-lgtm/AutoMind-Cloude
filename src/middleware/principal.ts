@@ -24,6 +24,14 @@ export function createPrincipalMiddleware(
     try {
       let p: Principal;
 
+      if (req.authKind === 'orgkey' && req.uid) {
+        // A company dashboard key: an ordinary user whose only access is
+        // its org membership. Never service, never admin.
+        req.principal = { uid: req.uid, roles: ['user'], method: 'orgkey' };
+        next();
+        return;
+      }
+
       switch (config.authMode) {
         case 'none':
           // Dev only; config.ts blocks this mode in production.

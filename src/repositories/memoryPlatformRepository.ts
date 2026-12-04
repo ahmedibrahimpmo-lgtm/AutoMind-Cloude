@@ -29,6 +29,12 @@ import type {
   Organization, Fleet, Membership, FleetVehicle,
 } from '../domain/organization';
 import { NotFoundError } from '../domain/errors';
+import type {
+  OrgAccessKeyRecord,
+  PendingEnrollment,
+  SnapshotTripDelta,
+  VehicleSnapshot,
+} from '../domain/fleetSnapshot';
 import type { PlatformRepository } from './platform';
 
 /** CohortStats minus its id, with every counter (and nested record) writable. */
@@ -57,6 +63,9 @@ export class MemoryPlatformRepository implements PlatformRepository {
   private readonly trips = new Map<string, Map<string, TripRecord>>();
   private readonly serviceRecords = new Map<string, ServiceRecord[]>();
   private readonly cohorts = new Map<string, MutableCohort>();
+  private readonly snapshots = new Map<string, VehicleSnapshot>();
+  private readonly orgKeys = new Map<string, OrgAccessKeyRecord>();
+  private readonly pending = new Map<string, PendingEnrollment>();
 
   // ---------------- Users ----------------
 
@@ -392,5 +401,93 @@ export class MemoryPlatformRepository implements PlatformRepository {
 
   async putOtaConfig(config: OtaConfig): Promise<void> {
     this.otaConfig = config;
+  }
+
+  // ---------------- Fleet dashboard (REQ-FLEETDASH-002) ----------------
+
+  private blankSnapshot(vehicleId: string): VehicleSnapshot {
+    return {
+      vehicleId, make: '', model: '', year: 0, vin: null, fuelType: null,
+      orgId: null, fleetId: null, score: null, band: null, status: null,
+      faultCount: 0, criticalFaults: 0, warningFaults: 0, faults: [],
+      lastDiagnosticAt: null, scanCount: 0, tripCount: 0, tripKm: 0,
+      fuelLitres: 0, fuelKm: 0, lastTripAt: null, lastOdometerKm: null,
+      lastSeenAt: null, updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async mergeVehicleSnapshot(
+    vehicleId: string,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void> {
+    const cur = this.snapshots.get(vehicleId) ?? this.blankSnapshot(vehicleId);
+    this.snapshots.set(vehicleId, { ...cur, ...patch, vehicleId });
+  }
+
+  async addSnapshotTrip(
+    vehicleId: string,
+    delta: SnapshotTripDelta,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void> {
+    const cur = this.snapshots.get(vehicleId) ?? this.blankSnapshot(vehicleId);
+    this.snapshots.set(vehicleId, {
+      ...cur,
+      ...patch,
+      vehicleId,
+      tripCount: cur.tripCount + 1,
+      tripKm: cur.tripKm + delta.km,
+      fuelLitres: cur.fuelLitres + delta.fuelLitres,
+      fuelKm: cur.fuelKm + delta.fuelKm,
+    });
+  }
+
+  async addSnapshotScan(
+    vehicleId: string,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void> {
+    const cur = this.snapshots.get(vehicleId) ?? this.blankSnapshot(vehicleId);
+    this.snapshots.set(vehicleId, {
+      ...cur, ...patch, vehicleId, scanCount: cur.scanCount + 1,
+    });
+  }
+
+  async getVehicleSnapshot(vehicleId: string): Promise<VehicleSnapshot | null> {
+    return this.snapshots.get(vehicleId) ?? null;
+  }
+
+  async listOrgSnapshots(orgId: string): Promise<VehicleSnapshot[]> {
+    return Array.from(this.snapshots.values()).filter((s) => s.orgId === orgId);
+  }
+
+  async saveOrgKey(rec: OrgAccessKeyRecord): Promise<void> {
+    this.orgKeys.set(rec.keyHash, rec);
+  }
+
+  async getOrgKey(keyHash: string): Promise<OrgAccessKeyRecord | null> {
+    return this.orgKeys.get(keyHash) ?? null;
+  }
+
+  async listOrgKeys(orgId: string): Promise<OrgAccessKeyRecord[]> {
+    return Array.from(this.orgKeys.values()).filter((k) => k.orgId === orgId);
+  }
+
+  async putPendingEnrollment(p: PendingEnrollment): Promise<void> {
+    this.pending.set(p.vin, p);
+  }
+
+  async getPendingEnrollment(vin: string): Promise<PendingEnrollment | null> {
+    return this.pending.get(vin) ?? null;
+  }
+
+  async deletePendingEnrollment(vin: string): Promise<void> {
+    this.pending.delete(vin);
+  }
+
+  async listPendingEnrollments(orgId: string): Promise<PendingEnrollment[]> {
+    return Array.from(this.pending.values()).filter((p) => p.orgId === orgId);
+  }
+
+  async findVehiclesByVin(vin: string): Promise<VehicleRecord[]> {
+    return Array.from(this.vehicles.values()).filter((v) => v.vin === vin);
   }
 }

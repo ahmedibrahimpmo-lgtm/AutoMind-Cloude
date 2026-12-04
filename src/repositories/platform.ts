@@ -37,6 +37,13 @@ import type {
   Organization, Fleet, Membership, FleetVehicle,
 } from '../domain/organization';
 
+import type {
+  OrgAccessKeyRecord,
+  PendingEnrollment,
+  SnapshotTripDelta,
+  VehicleSnapshot,
+} from '../domain/fleetSnapshot';
+
 export interface UserRepository {
   getUser(uid: string): Promise<UserRecord | null>;
   createUser(user: UserRecord): Promise<void>;
@@ -144,6 +151,38 @@ export interface OrganizationRepository {
   getVehicleFleet(vehicleId: string): Promise<FleetVehicle | null>;
 }
 
+/** REQ-FLEETDASH-002: per-vehicle summaries, dashboard keys, enrollment. */
+export interface FleetDashboardRepository {
+  /** Merges (never replaces) the summary; creates it when missing. */
+  mergeVehicleSnapshot(
+    vehicleId: string,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void>;
+  /** Adds one trip to the running totals atomically, plus [patch]. */
+  addSnapshotTrip(
+    vehicleId: string,
+    delta: SnapshotTripDelta,
+    patch: Partial<VehicleSnapshot>,
+  ): Promise<void>;
+  /** Counts one scan atomically, plus [patch]. */
+  addSnapshotScan(vehicleId: string, patch: Partial<VehicleSnapshot>): Promise<void>;
+  getVehicleSnapshot(vehicleId: string): Promise<VehicleSnapshot | null>;
+  /** Every summary of one company: one equality query. */
+  listOrgSnapshots(orgId: string): Promise<VehicleSnapshot[]>;
+
+  saveOrgKey(rec: OrgAccessKeyRecord): Promise<void>;
+  getOrgKey(keyHash: string): Promise<OrgAccessKeyRecord | null>;
+  listOrgKeys(orgId: string): Promise<OrgAccessKeyRecord[]>;
+
+  putPendingEnrollment(p: PendingEnrollment): Promise<void>;
+  getPendingEnrollment(vin: string): Promise<PendingEnrollment | null>;
+  deletePendingEnrollment(vin: string): Promise<void>;
+  listPendingEnrollments(orgId: string): Promise<PendingEnrollment[]>;
+
+  /** Every registered vehicle with this VIN (any owner). */
+  findVehiclesByVin(vin: string): Promise<VehicleRecord[]>;
+}
+
 /** The composite every service graph is wired against. */
 export interface PlatformRepository
   extends UserRepository,
@@ -154,4 +193,5 @@ export interface PlatformRepository
     TripRepository,
     MaintenanceRepository,
     CohortRepository,
-    OrganizationRepository {}
+    OrganizationRepository,
+    FleetDashboardRepository {}

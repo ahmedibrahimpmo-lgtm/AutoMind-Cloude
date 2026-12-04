@@ -89,6 +89,9 @@ import { buildHealthRouter } from './routes/health';
 import { OrganizationService } from './services/organizationService';
 import { FleetHealthService } from './services/fleetHealthService';
 import { buildOrganizationRouter } from './routes/organizations';
+import { buildOrgDashboardRouter } from './routes/orgDashboard';
+import { FleetSnapshotService } from './services/fleetSnapshotService';
+import { OrgDashboardService } from './services/orgDashboardService';
 import { DiagnosticRecordService } from './services/diagnosticRecordService';
 import { buildDiagnosticsRouter } from './routes/diagnostics';
 import { Logger } from './platform/logger';
@@ -237,6 +240,9 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   const analyzer = new CanPathAnalyzer();
   const profiles = new VehicleProfileService(platformRepo);
 
+  // ---- company dashboard: per-vehicle summaries (REQ-FLEETDASH-003) ----
+  const snapshots = new FleetSnapshotService(platformRepo, new HealthScoreService());
+
   // ---- diagnosis + pipeline (rules -> notifications -> change feed) ----
   const ai = new AiGateway(config);
   const diagnosis = new DiagnosisService(repo, ai, resolver, analyzer);
@@ -250,10 +256,11 @@ export function createApp(config: AppConfig = loadConfig()): Express {
     profiles,
     cohorts,
     platformRepo,
+    snapshots,
   );
 
   // ---- module 11: trips (Ecosystem diagram) ----
-  const trips = new TripService(platformRepo, syncEngine, cohorts, platformRepo);
+  const trips = new TripService(platformRepo, syncEngine, cohorts, platformRepo, snapshots);
 
   // ---- module 12: maintenance (Ecosystem diagram) ----
   const maintenance = new MaintenanceService(platformRepo);
@@ -270,6 +277,11 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   const fleetHealth = new FleetHealthService(
     platformRepo, platformRepo, repo, status, maintenance, scorer,
   );
+  // ---- module 17: company dashboard (REQ-FLEETDASH) ----
+  const dashboards = new OrgDashboardService(
+    platformRepo, organizations, repo, snapshots, scorer,
+  );
+  vehicles.onRegistered((v, created) => dashboards.onVehicleRegistered(v, created));
 
   // Offline backlog runs the same pipeline as a live scan, and can also
   // carry queued trip_record items (REQ-TRIP-005).
@@ -328,8 +340,29 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   // Health first, unauthenticated, so probes need no credential.
   app.get('/healthz', (req, res, next) => gatewayRouter(req, res, next));
 
+  // REQ-FLEETDASH-007: the company dashboard page. Static and public: it
+  // holds no data; every figure comes from the authenticated API, using
+  // the company's own dashboard key. Strict CSP: own scripts only.
+  app.use(
+    '/dashboard',
+    express.static(path.join(__dirname, '..', 'public', 'dashboard'), {
+      index: 'index.html',
+      maxAge: '5m',
+      setHeaders: (res) => {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'self'; script-src 'self'; style-src 'self'; " +
+            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; " +
+            "base-uri 'none'; form-action 'none'",
+        );
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+      },
+    }),
+  );
+
   // Everything below requires a credential and a resolved principal.
-  app.use(createAuthMiddleware(config));
+  app.use(createAuthMiddleware(config, dashboards));
   app.use(createPrincipalMiddleware(config, users));
 
   // Throttling after principal resolution: per-uid, else per-IP.
@@ -357,6 +390,7 @@ export function createApp(config: AppConfig = loadConfig()): Express {
       advisor,
     }),
   );
+  app.use(buildOrgDashboardRouter({ dashboards }));
   app.use(buildOrganizationRouter({ orgs: organizations, fleetHealth }));
   app.use(buildDiagnosticsRouter({ diagnostics: diagnosticRecords }));
   app.use(buildMaintenanceRouter({ vehicles, maintenance }));

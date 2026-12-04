@@ -14,6 +14,7 @@ import type { TripRecord, TripSubmission } from '../domain/trip';
 import type { TripRepository, VehicleRepository } from '../repositories/platform';
 import { BadRequestError } from '../domain/errors';
 import { CohortService } from './cohortService';
+import type { FleetSnapshotService } from './fleetSnapshotService';
 import type { SyncEngineService } from './syncEngineService';
 
 const DTC_PATTERN = /^[PCBU][0-3][0-9A-F]{3}$/;
@@ -105,6 +106,8 @@ export class TripService {
     /** Both optional: without them trips are stored but not compared. */
     private readonly cohorts?: CohortService,
     private readonly vehicles?: VehicleRepository,
+    /** REQ-FLEETDASH-003: the per-vehicle summary the dashboard reads. */
+    private readonly snapshots?: FleetSnapshotService,
   ) {}
 
   tripIdFor(vehicleToken: string, clientTripId: string): string {
@@ -135,6 +138,13 @@ export class TripService {
     // REQ-COHORT-011: feed the cohort once per NEW trip. Best-effort: the
     // trip is already durable, a failed counter must never lose it.
     await this.feedCohort(vehicleToken, trip);
+    if (this.snapshots) {
+      try {
+        await this.snapshots.onTrip(vehicleToken, trip);
+      } catch (err) {
+        console.error('[trips] snapshot update failed:', (err as Error).message);
+      }
+    }
 
     // Best-effort: a failed feed append must not lose the trip.
     try {

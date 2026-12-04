@@ -23,6 +23,7 @@ import type { RulesEngine } from './rulesEngine';
 import type { SyncEngineService } from './syncEngineService';
 import type { VehicleProfileService } from './vehicleProfileService';
 import { statusOfReports, type CohortService } from './cohortService';
+import type { FleetSnapshotService } from './fleetSnapshotService';
 import { HealthScoreService } from './healthScoreService';
 import type { VehicleRepository } from '../repositories/platform';
 
@@ -49,6 +50,8 @@ export class DiagnosticPipeline implements DiagnosisRunner {
     /** REQ-COHORT-004: fleet aggregates, updated per diagnostic. */
     private readonly cohorts?: CohortService,
     private readonly vehicles?: VehicleRepository,
+    /** REQ-FLEETDASH-003: the per-vehicle summary the dashboard reads. */
+    private readonly snapshots?: FleetSnapshotService,
   ) {}
 
   async analyze(msg: AcpMessage): Promise<DiagnoseResponse> {
@@ -127,6 +130,14 @@ export class DiagnosticPipeline implements DiagnosisRunner {
         }
       } catch (err) {
         console.error('[pipeline] cohort update failed:', (err as Error).message);
+      }
+    }
+
+    if (this.snapshots) {
+      try {
+        await this.snapshots.onScan(vehicleToken, result.reports);
+      } catch (err) {
+        console.error('[pipeline] snapshot update failed:', (err as Error).message);
       }
     }
 
