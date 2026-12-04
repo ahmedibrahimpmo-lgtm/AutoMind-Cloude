@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto';
 
-import type { TripRecord, TripSubmission } from '../domain/trip';
+import type { DrivingEvents, TripRecord, TripSubmission } from '../domain/trip';
 import type { TripRepository, VehicleRepository } from '../repositories/platform';
 import { BadRequestError } from '../domain/errors';
 import { CohortService } from './cohortService';
@@ -42,6 +42,32 @@ function optionalFuelMethod(v: unknown): string | null {
     );
   }
   return v;
+}
+
+function parseDrivingEvents(v: unknown): DrivingEvents | null {
+  if (v === undefined || v === null) return null;
+  if (!isRecord(v)) throw new BadRequestError('"drivingEvents" must be an object.');
+  const count = (field: string, max: number): number => {
+    const n = v[field] ?? 0;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > max) {
+      throw new BadRequestError(`"drivingEvents.${field}" must be a number from 0 to ${max}.`);
+    }
+    return Math.round(n);
+  };
+  const coolant = v.maxCoolantC;
+  if (
+    coolant !== undefined && coolant !== null &&
+    (typeof coolant !== 'number' || !Number.isFinite(coolant) || coolant < -40 || coolant > 215)
+  ) {
+    throw new BadRequestError('"drivingEvents.maxCoolantC" must be between -40 and 215.');
+  }
+  return {
+    highRpmSeconds: count('highRpmSeconds', 86_400),
+    harshBrakes: count('harshBrakes', 10_000),
+    harshAccels: count('harshAccels', 10_000),
+    idleSeconds: count('idleSeconds', 86_400),
+    maxCoolantC: typeof coolant === 'number' ? coolant : null,
+  };
 }
 
 /** Parses an untrusted body into a TripSubmission. Throws 400 on violation. */
@@ -96,6 +122,7 @@ export function parseTripSubmission(body: unknown): TripSubmission {
     fuelUsedL: optionalNumber(body.fuelUsedL, 'fuelUsedL'),
     fuelMethod: optionalFuelMethod(body.fuelMethod),
     dtcCodes,
+    drivingEvents: parseDrivingEvents(body.drivingEvents),
   };
 }
 

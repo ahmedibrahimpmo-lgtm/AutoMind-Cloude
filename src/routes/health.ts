@@ -2,7 +2,8 @@
  * src/routes/health.ts
  * REQ-HEALTH-002: The driver-facing summary endpoint.
  *
- *   GET /v1/vehicles/:token/health?currentKm=
+ *   GET  /v1/vehicles/:token/health?currentKm=
+ *   POST /v1/vehicles/:token/today   (REQ-DAILY-003: + readiness, strain, plans)
  *
  * Assembles everything the platform knows about one car:
  *   latest faults + CAN analysis + maintenance dues + cohort comparison
@@ -13,7 +14,7 @@
  * against), and the response says exactly that.
  */
 
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 
 import { asyncRoute } from './asyncRoute';
 import { requirePrincipal } from '../middleware/principal';
@@ -32,6 +33,36 @@ import type { HealthScoreService } from '../services/healthScoreService';
 import type { DriverAdvisorService } from '../services/driverAdvisorService';
 import type { DueItem } from '../domain/maintenance';
 import type { CohortComparison } from '../domain/cohort';
+import type { TripRecord } from '../domain/trip';
+import {
+  healthLevel,
+  type DailyScoreService,
+  type LiveReadings,
+} from '../services/dailyScoreService';
+import type { ImprovementService } from '../services/improvementService';
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Live readings from the phone; anything malformed is a 400, anything absent is null. */
+function parseLive(raw: unknown): LiveReadings {
+  const v = isRecord(raw) ? raw : {};
+  const num = (field: string, lo: number, hi: number): number | null => {
+    const n = v[field];
+    if (n === undefined || n === null) return null;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < lo || n > hi) {
+      throw new BadRequestError(`"live.${field}" must be a number from ${lo} to ${hi}.`);
+    }
+    return n;
+  };
+  return {
+    batteryVolts: num('batteryVolts', 0, 30),
+    rpm: num('rpm', 0, 16_000),
+    coolantC: num('coolantC', -40, 215),
+    restVolts: num('restVolts', 0, 30),
+  };
+}
 
 export interface HealthRouteDeps {
   readonly auth: AuthService;
@@ -42,97 +73,89 @@ export interface HealthRouteDeps {
   readonly cohorts: CohortService;
   readonly scorer: HealthScoreService;
   readonly advisor: DriverAdvisorService;
+  readonly daily: DailyScoreService;
+  readonly improvements: ImprovementService;
 }
 
 export function buildHealthRouter(deps: HealthRouteDeps): Router {
   const r = Router();
 
-  r.get(
-    '/v1/vehicles/:token/health',
-    asyncRoute(async (req, res) => {
-      const p = requirePrincipal(req);
-      const token = (req.params.token ?? '').trim();
-      if (!token) throw new BadRequestError('Missing vehicle token.');
-      const access = await deps.auth.assertVehicleAccess(p, token);
+  /** Everything the platform knows about one car, scored. */
+  async function assemble(req: Request, token: string, currentKm: number | null) {
+    const p = requirePrincipal(req);
+    const access = await deps.auth.assertVehicleAccess(p, token);
+    const notesAr: string[] = [];
 
-      let currentKm: number | null = null;
-      if (req.query.currentKm !== undefined) {
-        currentKm = Number.parseFloat(String(req.query.currentKm));
-        if (Number.isNaN(currentKm) || currentKm < 0) {
-          throw new BadRequestError('"currentKm" must be a non-negative number.');
-        }
-      }
+    // ---- what the car reports ----
+    const [latest, analytics, statusView] = await Promise.all([
+      deps.diagnostics.latestDiagnostic(token),
+      deps.diagnostics.analytics(token),
+      deps.status.status(token),
+    ]);
+    const reports = latest?.reports ?? [];
+    // The stored analysis is not persisted per-diagnostic; recompute is
+    // owned by the diagnose path. Here we use what the record carries.
+    const analysis = null;
 
-      const notesAr: string[] = [];
+    // ---- registry-dependent parts ----
+    let maintenance: DueItem[] = [];
+    let cohort: CohortComparison | null = null;
+    let recentTrips: TripRecord[] = [];
 
-      // ---- what the car reports ----
-      const [latest, analytics, statusView] = await Promise.all([
-        deps.diagnostics.latestDiagnostic(token),
-        deps.diagnostics.analytics(token),
-        deps.status.status(token),
-      ]);
-      const reports = latest?.reports ?? [];
-      // The stored analysis is not persisted per-diagnostic; recompute is
-      // owned by the diagnose path. Here we use what the record carries.
-      const analysis = null;
-
-      // ---- registry-dependent parts ----
-      let maintenance: DueItem[] = [];
-      let cohort: CohortComparison | null = null;
-
-      if (access.record) {
-        const vehicle = await deps.platform.getVehicle(access.record.vehicleId);
-        if (vehicle) {
-          maintenance = await deps.maintenance.upcoming(
-            vehicle.vehicleId,
-            currentKm,
-          );
-          // Own per-code counts, so the cohort side excludes this car.
-          const history = await deps.diagnostics.listDiagnostics(token, 50);
-          const codeCounts: Record<string, number> = {};
-          for (const rec of history) {
-            for (const code of new Set(rec.codes)) {
-              codeCounts[code] = (codeCounts[code] ?? 0) + 1;
-            }
+    if (access.record) {
+      recentTrips = await deps.platform.listTrips(token, 50);
+      const vehicle = await deps.platform.getVehicle(access.record.vehicleId);
+      if (vehicle) {
+        maintenance = await deps.maintenance.upcoming(
+          vehicle.vehicleId,
+          currentKm,
+        );
+        // Own per-code counts, so the cohort side excludes this car.
+        const history = await deps.diagnostics.listDiagnostics(token, 50);
+        const codeCounts: Record<string, number> = {};
+        for (const rec of history) {
+          for (const code of new Set(rec.codes)) {
+            codeCounts[code] = (codeCounts[code] ?? 0) + 1;
           }
-          // What this car contributed itself, so it is compared with its
-          // PEERS: per-scan health and status, and its recent trips.
-          const recentTrips = await deps.platform.listTrips(token, 50);
-          const own: OwnCohortData = {
-            codeCounts,
-            scanCount: history.length,
-            healthScores: history.map(
-              (rec) => deps.scorer.compute(rec.reports, [], null).score,
-            ),
-            statuses: history.map((rec) => statusOfReports(rec.reports)),
-            trips: recentTrips
-              .map((t) => CohortService.sampleFromTrip(t))
-              .filter((x): x is NonNullable<typeof x> => x !== null),
-          };
-          cohort = await deps.cohorts.compareBest(vehicle, analytics, own);
         }
-      } else {
-        notesAr.push(
-          'هذه السيارة غير مسجّلة في المنصة، لذلك لا يمكن حساب الصيانة أو مقارنتها بسيارات مماثلة.',
-        );
+        // What this car contributed itself, so it is compared with its
+        // PEERS: per-scan health and status, and its recent trips.
+        const own: OwnCohortData = {
+          codeCounts,
+          scanCount: history.length,
+          healthScores: history.map(
+            (rec) => deps.scorer.compute(rec.reports, [], null).score,
+          ),
+          statuses: history.map((rec) => statusOfReports(rec.reports)),
+          trips: recentTrips
+            .map((t) => CohortService.sampleFromTrip(t))
+            .filter((x): x is NonNullable<typeof x> => x !== null),
+        };
+        cohort = await deps.cohorts.compareBest(vehicle, analytics, own);
       }
-      if (currentKm === null && access.record) {
-        notesAr.push(
-          'لم تُرسل قراءة عداد حديثة (currentKm)، فالاستحقاقات الكيلومترية غير محسوبة.',
-        );
-      }
-
-      const score = deps.scorer.compute(reports, maintenance, statusView);
-      const summary = deps.advisor.build(
-        score,
-        reports,
-        analysis,
-        maintenance,
-        cohort,
+    } else {
+      notesAr.push(
+        'هذه السيارة غير مسجّلة في المنصة، لذلك لا يمكن حساب الصيانة أو مقارنتها بسيارات مماثلة.',
       );
+    }
+    if (currentKm === null && access.record) {
+      notesAr.push(
+        'لم تُرسل قراءة عداد حديثة (currentKm)، فالاستحقاقات الكيلومترية غير محسوبة.',
+      );
+    }
 
-      res.json({
-        status: 'ok',
+    const score = deps.scorer.compute(reports, maintenance, statusView);
+    const summary = deps.advisor.build(
+      score,
+      reports,
+      analysis,
+      maintenance,
+      cohort,
+    );
+
+    return {
+      view: {
+        status: 'ok' as const,
         vehicleToken: token,
         health: score,
         summary,
@@ -141,6 +164,82 @@ export function buildHealthRouter(deps: HealthRouteDeps): Router {
         activeFaults: reports,
         lastDiagnosticAt: latest?.recordedAt ?? null,
         notesAr,
+      },
+      reports,
+      maintenance,
+      score,
+      recentTrips,
+    };
+  }
+
+  function parseKm(raw: unknown): number | null {
+    if (raw === undefined || raw === null || raw === '') return null;
+    const km = typeof raw === 'number' ? raw : Number.parseFloat(String(raw));
+    if (Number.isNaN(km) || km < 0) {
+      throw new BadRequestError('"currentKm" must be a non-negative number.');
+    }
+    return km;
+  }
+
+  function tokenOf(req: Request): string {
+    const token = (req.params.token ?? '').trim();
+    if (!token) throw new BadRequestError('Missing vehicle token.');
+    return token;
+  }
+
+  r.get(
+    '/v1/vehicles/:token/health',
+    asyncRoute(async (req, res) => {
+      const token = tokenOf(req);
+      const { view } = await assemble(req, token, parseKm(req.query.currentKm));
+      res.json(view);
+    }),
+  );
+
+  /**
+   * REQ-DAILY-003: POST /v1/vehicles/:token/today
+   * Body (all optional): { currentKm, live: { batteryVolts, rpm, coolantC, restVolts } }
+   * Returns the health view plus Trip Readiness, Driving Strain, the
+   * one-line verdict and the ordered improvement plans.
+   */
+  r.post(
+    '/v1/vehicles/:token/today',
+    asyncRoute(async (req, res) => {
+      const token = tokenOf(req);
+      const body = isRecord(req.body) ? req.body : {};
+      const live = parseLive(body.live);
+      const a = await assemble(req, token, parseKm(body.currentKm));
+
+      const readiness = deps.daily.readiness(a.reports, a.maintenance, live);
+      const strain = deps.daily.strain(a.recentTrips);
+      const { plans, healthAfterFixes } = deps.improvements.build(
+        a.score,
+        a.reports,
+        a.maintenance,
+        readiness,
+        strain,
+      );
+      const top = plans.find((p) => p.level !== 'GOOD');
+      const verdict = deps.daily.verdict(
+        a.score,
+        readiness,
+        strain,
+        top ? { ar: top.titleAr, en: top.titleEn } : null,
+      );
+
+      res.json({
+        ...a.view,
+        today: {
+          verdict,
+          health: {
+            score: a.score.score,
+            level: healthLevel(a.score.score),
+            afterFixes: healthAfterFixes,
+          },
+          readiness,
+          strain,
+          improvements: plans,
+        },
       });
     }),
   );

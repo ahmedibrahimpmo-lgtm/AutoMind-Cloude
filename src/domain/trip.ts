@@ -31,6 +31,29 @@ export interface TripSubmission {
   readonly fuelMethod: string | null;
   /** DTC codes observed during the trip, if any. Opaque strings (GP-1). */
   readonly dtcCodes: readonly string[];
+  /**
+   * REQ-DAILY-002: event COUNTS the phone measured from the OBD stream
+   * (time over 4000 rpm, speed drops/rises over the thresholds below,
+   * standing time with the engine running). The cloud turns them into
+   * the Driving Strain score; the phone scores nothing. null when the
+   * app version did not send them.
+   */
+  readonly drivingEvents?: DrivingEvents | null;
+}
+
+/**
+ * Phone-side thresholds (documented here so both sides agree):
+ *   highRpm     engine speed > 4000 rpm
+ *   harshBrake  speed falls faster than 12 km/h per second
+ *   harshAccel  speed rises faster than 10 km/h per second
+ *   idle        speed 0 with engine speed > 400 rpm
+ */
+export interface DrivingEvents {
+  readonly highRpmSeconds: number;
+  readonly harshBrakes: number;
+  readonly harshAccels: number;
+  readonly idleSeconds: number;
+  readonly maxCoolantC: number | null;
 }
 
 export interface TripRecord extends TripSubmission {
