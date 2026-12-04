@@ -25,6 +25,8 @@ const VIN_PATTERN = /^[A-HJ-NPR-Z0-9]{17}$/;
 export interface RegisteredVehicle {
   readonly vehicle: VehicleRecord;
   readonly token: VehicleTokenRecord;
+  /** False when the VIN was already registered: nothing new was created. */
+  readonly created: boolean;
 }
 
 export class VehicleService {
@@ -64,6 +66,24 @@ export class VehicleService {
   ): Promise<RegisteredVehicle> {
     this.validate(reg);
 
+    // Idempotent by VIN: the same car registered again (reinstalled app,
+    // second phone, retry after a timeout) returns the SAME vehicle and a
+    // live token. Nothing is created and the cohort is not counted twice,
+    // so registration can be retried freely.
+    if (reg.vin) {
+      const vin = reg.vin.toUpperCase();
+      const existing = await this.repo.findVehicleByOwnerAndVin(ownerUid, vin);
+      if (existing) {
+        const live = (await this.repo.listVehicleTokens(existing.vehicleId))
+          .filter((t) => t.revokedAt === null)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+        const token =
+          live ??
+          (await this.auth.issueVehicleToken(existing.vehicleId, ownerUid));
+        return { vehicle: existing, token, created: false };
+      }
+    }
+
     const vehicle: VehicleRecord = {
       vehicleId: randomUUID(),
       ownerUid,
@@ -92,7 +112,7 @@ export class VehicleService {
       }
     }
 
-    return { vehicle, token };
+    return { vehicle, token, created: true };
   }
 
   async listMine(ownerUid: string): Promise<VehicleRecord[]> {

@@ -125,6 +125,16 @@ export class MemoryPlatformRepository implements PlatformRepository {
     );
   }
 
+  async findVehicleByOwnerAndVin(
+    ownerUid: string,
+    vin: string,
+  ): Promise<VehicleRecord | null> {
+    for (const v of this.vehicles.values()) {
+      if (v.ownerUid === ownerUid && v.vin === vin) return v;
+    }
+    return null;
+  }
+
   async deleteVehicle(vehicleId: string): Promise<void> {
     this.vehicles.delete(vehicleId);
   }

@@ -136,6 +136,21 @@ export class FirestorePlatformRepository implements PlatformRepository {
     return snap.docs.map((d) => d.data() as VehicleRecord);
   }
 
+  async findVehicleByOwnerAndVin(
+    ownerUid: string,
+    vin: string,
+  ): Promise<VehicleRecord | null> {
+    // Two equality filters: served by the automatic single-field indexes.
+    const snap = await this.db
+      .collection('vehicleRegistry')
+      .where('ownerUid', '==', ownerUid)
+      .where('vin', '==', vin)
+      .limit(1)
+      .get();
+    const doc = snap.docs[0];
+    return doc ? (doc.data() as VehicleRecord) : null;
+  }
+
   async deleteVehicle(vehicleId: string): Promise<void> {
     await this.registryRef(vehicleId).delete();
   }

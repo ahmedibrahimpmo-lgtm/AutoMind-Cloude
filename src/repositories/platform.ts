@@ -52,6 +52,11 @@ export interface VehicleRepository {
   createVehicle(vehicle: VehicleRecord): Promise<void>;
   getVehicle(vehicleId: string): Promise<VehicleRecord | null>;
   listVehiclesByOwner(ownerUid: string): Promise<VehicleRecord[]>;
+  /** One equality lookup (no scan): the owner's vehicle with this VIN. */
+  findVehicleByOwnerAndVin(
+    ownerUid: string,
+    vin: string,
+  ): Promise<VehicleRecord | null>;
   deleteVehicle(vehicleId: string): Promise<void>;
 
   saveVehicleToken(record: VehicleTokenRecord): Promise<void>;

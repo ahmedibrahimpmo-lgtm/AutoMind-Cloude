@@ -159,8 +159,9 @@ export function buildPlatformRouter(deps: PlatformRouteDeps): Router {
 
       await deps.users.ensureUser(p.uid);
       const created = await deps.vehicles.register(p.uid, reg);
-      res.status(201).json({
+      res.status(created.created ? 201 : 200).json({
         status: 'ok',
+        created: created.created,
         vehicle: created.vehicle,
         // Shown once at registration; the app stores it for ACP envelopes.
         vehicleToken: created.token.token,
