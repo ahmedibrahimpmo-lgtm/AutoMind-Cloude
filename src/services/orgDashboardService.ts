@@ -672,8 +672,11 @@ export class OrgDashboardService {
         await this.snapshots.onEnrolled(car, orgId, target.fleetId);
         joined = true;
       }
-      if (joined) result.enrolled.push(vin);
-      else if (blocked) result.otherOrg.push(vin);
+      if (joined) {
+        // A waiting entry from an earlier enrollment is now fulfilled.
+        await this.repo.deletePendingEnrollment(vin);
+        result.enrolled.push(vin);
+      } else if (blocked) result.otherOrg.push(vin);
     }
     this.snapCache.delete(orgId);
     return result;

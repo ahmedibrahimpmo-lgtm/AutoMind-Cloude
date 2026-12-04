@@ -256,3 +256,19 @@ test('the AutoMind owner key sees every company; a company key sees only its own
   await s.dash.revokeKey('*', owner.record.keyId);
   assert.equal(await s.dash.resolveKey(owner.accessKey), null);
 });
+
+test('enrolling a car that was waiting clears its waiting entry', async () => {
+  const s = stack();
+  const c = await company(s);
+  const orgId = c.organization.orgId;
+  await s.dash.enroll(c.uid, orgId, [vin(1)]); // not registered yet: waits
+  // Registered through a path that did not consume the entry (e.g. before
+  // a fix, or a listener failure), then enrolled again by the company.
+  await s.repo.createVehicle({
+    vehicleId: 'v1', ownerUid: 'service', make: 'Mitsubishi', model: 'Lancer',
+    year: 2011, vin: vin(1), fuelType: null, createdAt: '2026-12-04T00:00:00Z',
+  });
+  const res = await s.dash.enroll(c.uid, orgId, [vin(1)]);
+  assert.deepEqual(res.enrolled, [vin(1)]);
+  assert.equal((await s.dash.dashboard(c.uid, orgId)).totals.pendingVins, 0);
+});
