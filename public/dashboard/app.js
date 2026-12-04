@@ -1,203 +1,217 @@
 /*
- * AutoMind Fleet — company dashboard (REQ-FLEETDASH-007).
+ * AutoMind Fleet — company & owner dashboard (REQ-FLEETDASH-007/008).
  *
- * Plain JS, no dependencies, no external requests (strict CSP). Every
- * figure comes from the platform API with the company's dashboard key.
- * All text is inserted with textContent, never innerHTML, so nothing a
- * vehicle reports can inject markup.
+ * Plain JS, no dependencies, no external requests (strict CSP: own
+ * scripts, styles and fonts only). Every figure comes from the platform
+ * API with the signed-in key. All text goes in through textContent /
+ * createTextNode — never innerHTML — so nothing a vehicle or a company
+ * name contains can inject markup. Inline styles are set through the
+ * CSSOM (el.style), which CSP allows.
+ *
+ * Routes (hash):  #/companies (owner) · #/overview · #/repair · #/cars
+ *                 · #/faults · #/fleets · #/car/<vehicleId>
  */
 (function () {
   'use strict';
 
-  // ------------------------------------------------------------------ i18n
+  // ================================================================ i18n
   const T = {
     ar: {
-      signin_title: 'لوحة متابعة الأسطول',
-      signin_hint: 'أدخل مفتاح الدخول الخاص بشركتك.',
-      key_label: 'مفتاح الدخول', key_required: 'أدخل مفتاح الدخول.',
-      remember: 'تذكّرني على هذا الجهاز',
-      signin: 'دخول',
-      lang_switch: 'English',
-      refresh: 'تحديث',
-      add_cars: 'إضافة سيارات',
-      signout: 'خروج',
-      health_mix: 'توزيع صحة الأسطول',
-      repair_queue: 'تحتاج إصلاحاً فورياً',
-      repair_queue_hint: 'الأخطر أولاً',
-      top_faults: 'الأعطال الأكثر انتشاراً',
-      top_faults_hint: 'عدد السيارات التي بها العطل الآن',
-      fleets: 'الأساطيل',
-      companies: 'كل الشركات', companies_hint: 'اضغط على شركة لعرض سياراتها', company: 'الشركة', role_platform_owner: 'مالك المنصة', no_companies: 'لا توجد شركات بعد.',
-      models: 'الموديلات',
-      all_cars: 'كل السيارات',
-      export_csv: 'تصدير CSV',
+      login_tag: 'كل سيارات شركتك، وحالتها الآن، في شاشة واحدة.',
+      login_p1: 'السيارات التي تحتاج إصلاحاً فورياً أولاً', login_p2: 'الأعطال المنتشرة في الأسطول بالعربي', login_p3: 'كل أسطول وكل مستودع على حدة',
+      signin_title: 'تسجيل الدخول', signin_hint: 'أدخل مفتاح الدخول الخاص بشركتك.', key_label: 'مفتاح الدخول',
+      key_required: 'أدخل مفتاح الدخول.', remember: 'تذكّرني على هذا الجهاز', signin: 'دخول',
+      lang_switch: 'English', theme_switch: 'الوضع الفاتح', theme_switch_dark: 'الوضع الداكن',
+      signout: 'خروج', refresh: 'تحديث', close: 'إغلاق', add_cars: 'إضافة سيارات', add: 'إضافة',
       search_ph: 'ابحث برقم الشاسيه أو الموديل أو كود العطل…',
-      stale_only: 'صامتة أكثر من 7 أيام فقط',
-      footnote: 'التقييم من آخر فحص لكل سيارة (الأعطال فقط). الأرقام تُحدَّث كل دقيقة على الأكثر.',
-      fleet: 'الأسطول',
-      vins: 'أرقام الشاسيه (VIN) — رقم في كل سطر',
+      footnote: 'التقييم من آخر فحص لكل سيارة (الأعطال فقط). تُحدَّث الأرقام كل دقيقة على الأكثر.',
+      fleet: 'الأسطول', vins: 'أرقام الشاسيه (VIN) — رقم في كل سطر',
       enroll_hint: 'السيارات المسجّلة تنضم فوراً، والباقي ينضم تلقائياً عند أول اتصال بالتطبيق.',
-      add: 'إضافة',
-      k_total: 'إجمالي السيارات', k_repair: 'تحتاج إصلاح فوري', k_attention: 'تحتاج متابعة',
-      k_ok: 'سليمة', k_nodata: 'بدون فحص', k_stale: 'صامتة +7 أيام', k_avg: 'متوسط الصحة',
-      k_km: 'كم مسجّلة', k_fuel: 'متوسط الاستهلاك', k_pending: 'بانتظار أول اتصال',
+      n_companies: 'كل الشركات', n_overview: 'نظرة عامة', n_repair: 'تحتاج إصلاح', n_cars: 'كل السيارات',
+      n_faults: 'الأعطال', n_fleets: 'الأساطيل والموديلات', n_sect_fleet: 'الأسطول', n_sect_platform: 'المنصة', n_home: 'الرئيسية',
+      company: 'الشركة', viewing: 'تعرض الآن', role_org_admin: 'مدير الشركة', role_fleet_manager: 'مدير أسطول',
+      role_fleet_viewer: 'مشاهد', role_maintenance_manager: 'صيانة', role_platform_owner: 'مالك المنصة',
+      hello_m: 'صباح الخير', hello_e: 'مساء الخير', hello_sub: 'هذه حالة أسطولك الآن',
+      k_total: 'إجمالي السيارات', k_repair: 'تحتاج إصلاح فوري', k_attention: 'تحتاج متابعة', k_ok: 'سليمة',
+      k_nodata: 'بدون فحص', k_stale: 'صامتة +7 أيام', k_avg: 'متوسط الصحة', k_km: 'كم مسجّلة',
+      k_fuel: 'متوسط الاستهلاك', k_pending: 'بانتظار أول اتصال', k_share: 'من الأسطول', k_scanned: 'تم فحصها',
+      health_mix: 'توزيع صحة الأسطول', repair_queue: 'طابور الإصلاح', see_all: 'عرض الكل',
+      top_faults: 'الأعطال الأكثر انتشاراً', top_faults_hint: 'عدد السيارات التي بها العطل الآن',
+      fleets: 'الأساطيل', models: 'الموديلات', cars_n: 'سيارة', repairs_n: 'إصلاح', silent_n: 'صامتة',
       b_EXCELLENT: 'ممتازة', b_GOOD: 'جيدة', b_NEEDS_ATTENTION: 'تحتاج انتباه', b_CRITICAL: 'حرجة', b_NO_DATA: 'بدون بيانات',
       p_all: 'الكل', p_repair: 'إصلاح فوري', p_attention: 'متابعة', p_nodata: 'بدون فحص', p_ok: 'سليمة',
-      all_fleets: 'كل الأساطيل',
-      c_prio: 'الأولوية', c_car: 'السيارة', c_vin: 'الشاسيه', c_fleet: 'الأسطول', c_score: 'الصحة',
+      all_fleets: 'كل الأساطيل', stale_only: 'الصامتة فقط', export_csv: 'تصدير CSV',
+      c_prio: 'الحالة', c_car: 'السيارة', c_vin: 'الشاسيه', c_fleet: 'الأسطول', c_score: 'الصحة',
       c_faults: 'الأعطال', c_reason: 'السبب', c_seen: 'آخر اتصال', c_km: 'كم', c_fuel: 'لتر/100',
-      cars_n: 'سيارة', no_repair: 'لا توجد سيارات تحتاج إصلاحاً فورياً.', none: 'لا يوجد.',
-      page: 'صفحة', of: 'من', updated: 'آخر تحديث',
-      never: 'لم تتصل', just_now: 'الآن', ago_m: 'د', ago_h: 'س', ago_d: 'يوم',
-      d_current: 'الأعطال الحالية', d_recurring: 'أعطال متكررة', d_scans: 'آخر الفحوصات',
-      d_trips: 'آخر الرحلات', d_action: 'الإجراء', d_in_scans: 'في', d_scans_word: 'فحوصات',
-      f_vin: 'الشاسيه', f_fuel: 'الوقود', f_fleet: 'الأسطول', f_scans: 'فحوصات', f_trips: 'رحلات',
-      f_km: 'كم', f_l100: 'لتر/100 كم', f_odo: 'العداد', f_seen: 'آخر اتصال', f_reg: 'مسجّلة منذ',
+      page: 'صفحة', of: 'من', none: 'لا يوجد.', no_repair: 'لا توجد سيارات تحتاج إصلاحاً فورياً.',
+      repair_intro: 'السيارات التي بها عطل حرج أو صحة متدنية، الأخطر أولاً.',
+      faults_intro: 'كل الأعطال الموجودة الآن في الأسطول. اضغط على عطل لعرض سياراته.',
+      code: 'الكود', fault: 'العطل', vehicles: 'السيارات', critical: 'حرج',
+      updated: 'محدّث', never: 'لم تتصل', just_now: 'الآن', ago_m: 'د', ago_h: 'س', ago_d: 'يوم',
+      back: 'رجوع', d_current: 'الأعطال الحالية', d_recurring: 'أعطال تتكرر', d_trend: 'الصحة في آخر الفحوصات',
+      d_scans: 'سجل الفحوصات', d_trips: 'آخر الرحلات', d_action: 'الإجراء', d_in: 'في', d_scans_w: 'فحوصات',
+      f_health: 'الصحة', f_seen: 'آخر اتصال', f_odo: 'العداد', f_trips: 'رحلات', f_km: 'كم',
+      f_l100: 'لتر/100 كم', f_scans: 'فحوصات', f_fuel: 'الوقود', f_reg: 'مسجّلة منذ',
       t_date: 'التاريخ', t_codes: 'الأكواد', t_score: 'الصحة', t_dist: 'المسافة', t_avg: 'متوسط', t_max: 'أقصى',
-      r_enrolled: 'أُضيفت الآن', r_pending: 'تنضم عند أول اتصال', r_invalid: 'أرقام غير صحيحة',
-      r_other: 'مسجّلة لشركة أخرى (لم تُنقل)',
+      unknown_sev: 'الخطورة غير مؤكدة', no_faults: 'لا توجد أعطال في آخر فحص.',
+      r_enrolled: 'أُضيفت الآن', r_pending: 'تنضم عند أول اتصال', r_invalid: 'أرقام غير صحيحة', r_other: 'مسجّلة لشركة أخرى (لم تُنقل)',
       bad_key: 'المفتاح غير صحيح أو أُلغي.', net_err: 'تعذّر الوصول للمنصة. حاول مرة أخرى.',
       waking: 'المنصة تستيقظ بعد فترة خمول، قد يستغرق ذلك دقيقة…',
-      unknown_sev: 'الخطورة غير مؤكدة',
-      role_org_admin: 'مدير الشركة', role_fleet_manager: 'مدير أسطول', role_fleet_viewer: 'مشاهد', role_maintenance_manager: 'صيانة',
+      o_title: 'كل الشركات', o_sub: 'نظرة واحدة على كل الشركات المتصلة بالمنصة', o_alerts: 'تنبيهات',
+      o_open: 'فتح لوحة الشركة', o_no_alerts: 'لا توجد تنبيهات الآن.', no_companies: 'لا توجد شركات بعد.',
+      a_repair: 'نسبة عالية تحتاج إصلاح', a_pending: 'أرقام شاسيه لم تتصل بعد', a_stale: 'سيارات صامتة أكثر من 7 أيام',
+      u_km: 'كم', u_kmh: 'كم/س', n_fleets_short: 'الأساطيل',
       fuel_petrol: 'بنزين', fuel_diesel: 'ديزل', fuel_hybrid: 'هايبرد', fuel_electric: 'كهرباء', fuel_lpg: 'غاز LPG', fuel_cng: 'غاز طبيعي', fuel_bifuel: 'بنزين/غاز',
     },
     en: {
-      signin_title: 'Fleet dashboard',
-      signin_hint: "Enter your company's dashboard key.",
-      key_label: 'Dashboard key', key_required: 'Enter your dashboard key.',
-      remember: 'Remember me on this device',
-      signin: 'Sign in',
-      lang_switch: 'العربية',
-      refresh: 'Refresh',
-      add_cars: 'Add cars',
-      signout: 'Sign out',
-      health_mix: 'Fleet health mix',
-      repair_queue: 'Needs repair now',
-      repair_queue_hint: 'Most urgent first',
-      top_faults: 'Most common faults',
-      top_faults_hint: 'Cars with the fault right now',
-      fleets: 'Fleets',
-      companies: 'All companies', companies_hint: 'Click a company to see its cars', company: 'Company', role_platform_owner: 'Platform owner', no_companies: 'No companies yet.',
-      models: 'Models',
-      all_cars: 'All cars',
-      export_csv: 'Export CSV',
-      search_ph: 'Search by VIN, model or fault code…',
-      stale_only: 'Silent more than 7 days only',
-      footnote: "Scores are from each car's latest scan (faults only). Figures refresh at most every minute. Fault titles are shown in Arabic as the platform provides them.",
-      fleet: 'Fleet',
-      vins: 'VINs — one per line',
+      login_tag: "Every car in your company, and how it's doing right now, on one screen.",
+      login_p1: 'Cars that need repair now, first', login_p2: 'Faults spreading across the fleet', login_p3: 'Every fleet and depot on its own',
+      signin_title: 'Sign in', signin_hint: "Enter your company's dashboard key.", key_label: 'Dashboard key',
+      key_required: 'Enter your dashboard key.', remember: 'Remember me on this device', signin: 'Sign in',
+      lang_switch: 'العربية', theme_switch: 'Light mode', theme_switch_dark: 'Dark mode',
+      signout: 'Sign out', refresh: 'Refresh', close: 'Close', add_cars: 'Add cars', add: 'Add',
+      search_ph: 'Search VIN, model or fault code…',
+      footnote: "Scores come from each car's latest scan (faults only). Figures refresh at most every minute. Fault names are in Arabic, as the platform provides them.",
+      fleet: 'Fleet', vins: 'VINs — one per line',
       enroll_hint: 'Registered cars join now; the rest join automatically the first time they connect to the app.',
-      add: 'Add',
-      k_total: 'Total cars', k_repair: 'Needs repair now', k_attention: 'Needs attention',
-      k_ok: 'Healthy', k_nodata: 'Never scanned', k_stale: 'Silent 7+ days', k_avg: 'Average health',
-      k_km: 'Km recorded', k_fuel: 'Average consumption', k_pending: 'Waiting first connect',
+      n_companies: 'All companies', n_overview: 'Overview', n_repair: 'Needs repair', n_cars: 'All cars',
+      n_faults: 'Faults', n_fleets: 'Fleets & models', n_sect_fleet: 'Fleet', n_sect_platform: 'Platform', n_home: 'Home',
+      company: 'Company', viewing: 'Viewing', role_org_admin: 'Company admin', role_fleet_manager: 'Fleet manager',
+      role_fleet_viewer: 'Viewer', role_maintenance_manager: 'Maintenance', role_platform_owner: 'Platform owner',
+      hello_m: 'Good morning', hello_e: 'Good evening', hello_sub: "Here's your fleet right now",
+      k_total: 'Total cars', k_repair: 'Needs repair now', k_attention: 'Needs attention', k_ok: 'Healthy',
+      k_nodata: 'Never scanned', k_stale: 'Silent 7+ days', k_avg: 'Average health', k_km: 'Km recorded',
+      k_fuel: 'Average consumption', k_pending: 'Waiting first connect', k_share: 'of the fleet', k_scanned: 'scanned',
+      health_mix: 'Fleet health mix', repair_queue: 'Repair queue', see_all: 'See all',
+      top_faults: 'Most common faults', top_faults_hint: 'Cars with the fault right now',
+      fleets: 'Fleets', models: 'Models', cars_n: 'cars', repairs_n: 'to repair', silent_n: 'silent',
       b_EXCELLENT: 'Excellent', b_GOOD: 'Good', b_NEEDS_ATTENTION: 'Needs attention', b_CRITICAL: 'Critical', b_NO_DATA: 'No data',
       p_all: 'All', p_repair: 'Repair now', p_attention: 'Attention', p_nodata: 'No scan', p_ok: 'Healthy',
-      all_fleets: 'All fleets',
-      c_prio: 'Priority', c_car: 'Car', c_vin: 'VIN', c_fleet: 'Fleet', c_score: 'Health',
+      all_fleets: 'All fleets', stale_only: 'Silent only', export_csv: 'Export CSV',
+      c_prio: 'Status', c_car: 'Car', c_vin: 'VIN', c_fleet: 'Fleet', c_score: 'Health',
       c_faults: 'Faults', c_reason: 'Reason', c_seen: 'Last seen', c_km: 'Km', c_fuel: 'L/100',
-      cars_n: 'cars', no_repair: 'No car needs immediate repair.', none: 'None.',
-      page: 'Page', of: 'of', updated: 'Updated',
-      never: 'never', just_now: 'just now', ago_m: 'm', ago_h: 'h', ago_d: 'd',
-      d_current: 'Current faults', d_recurring: 'Recurring faults', d_scans: 'Recent scans',
-      d_trips: 'Recent trips', d_action: 'Action', d_in_scans: 'in', d_scans_word: 'scans',
-      f_vin: 'VIN', f_fuel: 'Fuel', f_fleet: 'Fleet', f_scans: 'Scans', f_trips: 'Trips',
-      f_km: 'Km', f_l100: 'L/100 km', f_odo: 'Odometer', f_seen: 'Last seen', f_reg: 'Registered',
+      page: 'Page', of: 'of', none: 'None.', no_repair: 'No car needs immediate repair.',
+      repair_intro: 'Cars with a critical fault or low health, most urgent first.',
+      faults_intro: 'Every fault in the fleet right now. Click one to see its cars.',
+      code: 'Code', fault: 'Fault', vehicles: 'Cars', critical: 'Critical',
+      updated: 'Updated', never: 'never', just_now: 'just now', ago_m: 'm', ago_h: 'h', ago_d: 'd',
+      back: 'Back', d_current: 'Current faults', d_recurring: 'Recurring faults', d_trend: 'Health over recent scans',
+      d_scans: 'Scan history', d_trips: 'Recent trips', d_action: 'Action', d_in: 'in', d_scans_w: 'scans',
+      f_health: 'Health', f_seen: 'Last seen', f_odo: 'Odometer', f_trips: 'Trips', f_km: 'Km',
+      f_l100: 'L/100 km', f_scans: 'Scans', f_fuel: 'Fuel', f_reg: 'Registered',
       t_date: 'Date', t_codes: 'Codes', t_score: 'Health', t_dist: 'Distance', t_avg: 'Avg', t_max: 'Max',
-      r_enrolled: 'Added now', r_pending: 'Join on first connect', r_invalid: 'Invalid VINs',
-      r_other: "In another company's fleet (not moved)",
+      unknown_sev: 'Severity not confirmed', no_faults: 'No faults in the latest scan.',
+      r_enrolled: 'Added now', r_pending: 'Join on first connect', r_invalid: 'Invalid VINs', r_other: "In another company's fleet (not moved)",
       bad_key: 'The key is wrong or was revoked.', net_err: 'Could not reach the platform. Try again.',
       waking: 'The platform is waking up after being idle; this can take a minute…',
-      unknown_sev: 'Severity not confirmed',
-      role_org_admin: 'Company admin', role_fleet_manager: 'Fleet manager', role_fleet_viewer: 'Viewer', role_maintenance_manager: 'Maintenance',
+      o_title: 'All companies', o_sub: 'One view across every company on the platform', o_alerts: 'Alerts',
+      o_open: 'Open company dashboard', o_no_alerts: 'No alerts right now.', no_companies: 'No companies yet.',
+      a_repair: 'High share needs repair', a_pending: 'VINs not connected yet', a_stale: 'Cars silent for 7+ days',
+      u_km: 'km', u_kmh: 'km/h', n_fleets_short: 'Fleets',
       fuel_petrol: 'Petrol', fuel_diesel: 'Diesel', fuel_hybrid: 'Hybrid', fuel_electric: 'Electric', fuel_lpg: 'LPG', fuel_cng: 'CNG', fuel_bifuel: 'Petrol/gas',
     },
   };
 
-  const store = {
-    get(k) { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch (_) { return null; } },
-    set(k, v, persist) {
-      try { (persist ? localStorage : sessionStorage).setItem(k, v); } catch (_) {}
-    },
-    del(k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch (_) {} },
-    lang() { try { return localStorage.getItem('am_lang') || 'ar'; } catch (_) { return 'ar'; } },
-    setLang(l) { try { localStorage.setItem('am_lang', l); } catch (_) {} },
+  const pref = {
+    get(k, d) { try { return localStorage.getItem(k) || d; } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+  };
+  const keyStore = {
+    get() { try { return sessionStorage.getItem('am_key') || localStorage.getItem('am_key'); } catch (_) { return null; } },
+    set(v, persist) { try { (persist ? localStorage : sessionStorage).setItem('am_key', v); } catch (_) {} },
+    del() { try { sessionStorage.removeItem('am_key'); localStorage.removeItem('am_key'); } catch (_) {} },
   };
 
-  let lang = store.lang();
+  let lang = pref.get('am_lang', 'ar');
+  let theme = pref.get('am_theme', 'dark');
   const t = (k) => (T[lang] && T[lang][k]) || T.ar[k] || k;
 
-  // ------------------------------------------------------------------ DOM
+  // ================================================================ DOM
   const $ = (id) => document.getElementById(id);
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v === null || v === undefined || v === false) continue;
-        if (k === 'class') el.className = v;
-        else if (k === 'text') el.textContent = v;
-        else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-        else if (k === 'style') el.style.cssText = v;
-        else el.setAttribute(k, v === true ? '' : v);
-      }
+    if (attrs) for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'style') el.style.cssText = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
     }
-    for (const kid of kids.flat()) {
+    add(el, kids);
+    return el;
+  }
+  function add(el, kids) {
+    for (const kid of kids.flat(3)) {
       if (kid === null || kid === undefined || kid === false) continue;
       el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
     }
     return el;
   }
-  const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
-  const num = (v, digits) =>
-    h('span', { class: 'num', text: v === null || v === undefined ? '—' :
-      Number(v).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', { maximumFractionDigits: digits ?? 0 }) });
-  const latin = (v) => h('span', { class: 'num', text: v ?? '—' });
+  const put = (el, ...kids) => { el.replaceChildren(); return add(el, kids); };
 
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  function s(tag, attrs, ...kids) {
+    const el = document.createElementNS(SVGNS, tag);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) el.setAttribute(k, v);
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return el;
+  }
+  const ICONS = {
+    grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
+    car: 'M5 16h14M6.5 16l1.4-5.2A2 2 0 0 1 9.8 9.3h4.4a2 2 0 0 1 1.9 1.5L17.5 16M5 16v3M19 16v3M7.5 13.5h.01M16.5 13.5h.01',
+    alert: 'M12 3l9.5 17h-19zM12 10v4.5M12 17.5h.01',
+    layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
+    building: 'M4 21V5l8-2v18M12 21h8V9l-8-2M8 9h.01M8 13h.01M8 17h.01M16 13h.01M16 17h.01',
+    search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.6-3.6',
+    refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
+    sun: 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+    moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+    globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z',
+    logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10',
+    x: 'M6 6l12 12M18 6 6 18',
+    back: 'M9 6l6 6-6 6',
+    clock: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
+    plug: 'M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5',
+  };
+  const icon = (name) => s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
+
+  const locale = () => (lang === 'ar' ? 'ar-EG' : 'en-US');
+  const fmt = (v, d) => v === null || v === undefined || Number.isNaN(v) ? '—'
+    : Number(v).toLocaleString(locale(), { maximumFractionDigits: d ?? 0 });
+  const num = (v, d) => h('span', { class: 'num', text: fmt(v, d) });
+  const ltr = (v) => h('span', { class: 'num', text: v ?? '—' });
   function ago(iso) {
     if (!iso) return t('never');
     const ms = Date.now() - Date.parse(iso);
     if (!(ms >= 0)) return '—';
     const m = Math.round(ms / 60000);
     if (m < 1) return t('just_now');
-    if (m < 60) return `${m} ${t('ago_m')}`;
-    const hrs = Math.round(m / 60);
-    if (hrs < 48) return `${hrs} ${t('ago_h')}`;
-    return `${Math.round(hrs / 24)} ${t('ago_d')}`;
+    if (m < 60) return `${fmt(m)} ${t('ago_m')}`;
+    const hr = Math.round(m / 60);
+    if (hr < 48) return `${fmt(hr)} ${t('ago_h')}`;
+    return `${fmt(Math.round(hr / 24))} ${t('ago_d')}`;
   }
-  const dateStr = (iso) => iso ? new Date(iso).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB',
-    { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+  const dateStr = (iso, short) => iso ? new Date(iso).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB',
+    short ? { day: 'numeric', month: 'short' } : { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
-  function applyLang() {
-    document.documentElement.lang = lang;
-    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
-    document.querySelectorAll('[data-tp]').forEach((el) => { el.placeholder = t(el.dataset.tp); });
-  }
-
-  // ------------------------------------------------------------------ API
+  // ================================================================ state & API
   const state = {
-    key: store.get('am_key'),
-    session: null,
-    data: null,
-    filter: { q: '', prio: 'all', fleet: '', stale: false },
-    sort: { col: null, asc: true },
-    page: 0,
+    key: keyStore.get(), session: null, orgId: null, data: null, companies: null,
+    filter: { q: '', prio: 'all', fleet: '', stale: false }, sort: { col: null, asc: true }, page: 0,
   };
   const PAGE = 50;
 
-  class ApiError extends Error {
-    constructor(status, msg) { super(msg); this.status = status; }
-  }
-
+  class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
   async function api(path, opts) {
-    const slow = setTimeout(() => showBanner(t('waking')), 4000);
+    const slow = setTimeout(() => banner(t('waking')), 4000);
     try {
       const res = await fetch(path, {
         ...opts,
         headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${state.key}`,
+          Accept: 'application/json', Authorization: `Bearer ${state.key}`,
           ...(opts && opts.body ? { 'Content-Type': 'application/json' } : {}),
         },
       });
@@ -207,470 +221,591 @@
     } catch (e) {
       if (e instanceof ApiError) throw e;
       throw new ApiError(0, t('net_err'));
-    } finally {
-      clearTimeout(slow);
-      hideBanner();
-    }
+    } finally { clearTimeout(slow); banner(null); }
+  }
+  function banner(msg) { const b = $('banner'); if (!b) return; b.hidden = !msg; if (msg) b.textContent = msg; }
+
+  const orgPath = (p) => `/v1/orgs/${encodeURIComponent(state.orgId)}${p}`;
+  async function loadCompany(force) {
+    if (!state.orgId) return null;
+    if (!force && state.data && state.data.org.orgId === state.orgId) return state.data;
+    state.data = (await api(orgPath('/dashboard'))).dashboard;
+    $('updated').textContent = `${t('updated')} ${ago(state.data.generatedAt)}`;
+    return state.data;
+  }
+  async function loadCompanies(force) {
+    if (!state.session.platform) return null;
+    if (!force && state.companies) return state.companies;
+    state.companies = (await api('/v1/platform/companies')).companies;
+    return state.companies;
   }
 
-  function showBanner(msg) { const b = $('banner'); if (b) { b.textContent = msg; b.hidden = false; } }
-  function hideBanner() { const b = $('banner'); if (b) b.hidden = true; }
-
-  // ------------------------------------------------------------------ auth
-  async function signIn(key, remember) {
-    state.key = key;
-    const { session } = await api('/v1/dashboard/session');
-    state.session = session;
-    store.set('am_key', key, remember);
-    return session;
+  // ================================================================ chrome
+  function applyPrefs() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.dataset.theme = theme;
+    document.querySelectorAll('[data-t]').forEach((el) => {
+      el.textContent = el.classList.contains('theme-toggle') ? t(theme === 'dark' ? 'theme_switch' : 'theme_switch_dark') : t(el.dataset.t);
+    });
+    document.querySelectorAll('[data-tp]').forEach((el) => { el.placeholder = t(el.dataset.tp); });
+    document.querySelectorAll('[data-ta]').forEach((el) => {
+      const k = el.dataset.ta === 'theme_switch' && theme === 'light' ? 'theme_switch_dark' : el.dataset.ta;
+      el.setAttribute('aria-label', t(k)); el.title = t(k);
+    });
+    document.querySelectorAll('.icon-btn.theme-toggle').forEach((b) => put(b, icon(theme === 'dark' ? 'sun' : 'moon')));
+    document.querySelectorAll('.icon-btn.lang-toggle').forEach((b) => put(b, icon('globe')));
+    [$('signout'), $('signout-m')].forEach((b) => b && put(b, icon('logout')));
+    if ($('refresh')) put($('refresh'), icon('refresh'));
+    if ($('enroll-close')) put($('enroll-close'), icon('x'));
+    document.querySelectorAll('.search-ico').forEach((e) => put(e, icon('search')));
+    document.querySelector('meta[name=theme-color]').setAttribute('content', theme === 'dark' ? '#0a0e13' : '#f3f5f8');
   }
 
-  function signOut() {
-    store.del('am_key');
-    state.key = null; state.session = null; state.data = null;
-    clearInterval(state.timer);
-    state.companies = null;
-    $('companies-panel').hidden = true;
-    $('company-select').hidden = true;
-    $('app').hidden = true;
-    $('login').hidden = false;
-    $('key').value = '';
-  }
-
-  // ------------------------------------------------------------------ render
-  async function load() {
-    if (state.session.platform) {
-      const { companies } = await api('/v1/platform/companies');
-      state.companies = companies;
-      if (!state.session.orgId && companies[0]) state.session.orgId = companies[0].orgId;
-      renderCompanies();
-      if (!state.session.orgId) {
-        $('org-name').textContent = 'AutoMind';
-        $('org-role').textContent = t('role_platform_owner');
-        showBanner(t('no_companies'));
-        return;
-      }
-    }
-    const { dashboard } = await api(`/v1/orgs/${encodeURIComponent(state.session.orgId)}/dashboard`);
-    state.data = dashboard;
-    render();
-  }
-
-  function switchCompany(orgId) {
-    state.session.orgId = orgId;
-    state.filter = { q: '', prio: 'all', fleet: '', stale: false };
-    state.page = 0;
-    load().catch((e) => showBanner(e.message));
-  }
-
-  function renderCompanies() {
-    const list = state.companies || [];
-    $('companies-panel').hidden = false;
-    const sel = clear($('company-select'));
-    sel.hidden = list.length === 0;
-    for (const c of list) {
-      sel.append(h('option', { value: c.orgId, text: c.name, selected: c.orgId === state.session.orgId }));
-    }
-    const el = clear($('companies'));
-    if (list.length === 0) { el.append(h('div', { class: 'empty', text: t('no_companies') })); return; }
-    el.append(h('table', { class: 'mini' },
-      h('tr', null, h('th', { text: t('company') }), h('th', { text: t('cars_n') }), h('th', { text: t('k_repair') }),
-        h('th', { text: t('k_attention') }), h('th', { text: t('k_avg') }), h('th', { text: t('k_stale') }),
-        h('th', { text: t('k_pending') })),
-      ...list.map((c) => h('tr', {
-        class: `click ${c.orgId === state.session.orgId ? 'current' : ''}`,
-        onclick: () => switchCompany(c.orgId),
-      },
-        h('td', { text: c.name }), h('td', null, num(c.vehicles)),
-        h('td', null, h('span', { class: c.needsRepair ? 'err-t' : '' }, num(c.needsRepair))),
-        h('td', null, num(c.attention)), h('td', null, num(c.avgScore)),
-        h('td', null, num(c.stale)), h('td', null, num(c.pendingVins))))));
-  }
-
-  function render() {
+  function navItems() {
     const d = state.data;
-    if (!d) return;
-    $('org-name').textContent = d.platform ? 'AutoMind' : d.org.name;
-    $('org-role').textContent = d.platform ? t('role_platform_owner') : t(`role_${d.role}`);
-    $('updated').textContent = `${t('updated')}: ${dateStr(d.generatedAt)}`;
-    $('enroll-open').hidden = !(d.role === 'org_admin' || d.role === 'fleet_manager');
-    renderKpis(d);
-    renderMix(d);
-    renderQueue(d);
-    renderFaults(d);
-    renderFleets(d);
-    renderModels(d);
-    renderFilters(d);
-    renderTable();
+    const items = [];
+    if (state.session.platform) items.push({ sect: 'n_sect_platform' }, { r: 'companies', ic: 'building', k: 'n_companies' });
+    if (state.orgId) {
+      items.push({ sect: 'n_sect_fleet' },
+        { r: 'overview', ic: 'grid', k: 'n_overview' },
+        { r: 'repair', ic: 'wrench', k: 'n_repair', count: d ? d.totals.needsRepair : null, red: true },
+        { r: 'cars', ic: 'car', k: 'n_cars', count: d ? d.totals.vehicles : null },
+        { r: 'faults', ic: 'alert', k: 'n_faults' },
+        { r: 'fleets', ic: 'layers', k: 'n_fleets' });
+    }
+    return items;
   }
 
-  function kpi(label, value, cls, onclick) {
-    return h('div', { class: `kpi ${cls || ''} ${onclick ? 'click' : ''}`, onclick },
-      h('div', { class: 'v' }, value), h('div', { class: 'l', text: label }));
-  }
-  function focusTable(patch) {
-    Object.assign(state.filter, { prio: 'all', stale: false }, patch);
-    state.page = 0;
-    renderFilters(state.data); renderTable();
-    document.querySelector('table.cars').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  function renderChrome(route) {
+    const items = navItems();
+    put($('side-nav'), items.map((it) => it.sect
+      ? (state.session.platform ? h('div', { class: 'sect', text: t(it.sect) }) : null)
+      : h('a', { href: `#/${it.r}`, class: `nav-item ${route === it.r ? 'on' : ''}`, 'aria-current': route === it.r ? 'page' : null },
+        icon(it.ic), h('span', { text: t(it.k) }),
+        it.count !== null && it.count !== undefined ? h('span', { class: `count ${it.red && it.count ? 'red' : ''}` }, num(it.count)) : null)));
+
+    const tabs = items.filter((it) => !it.sect).slice(0, 5);
+    put($('tab-nav'), tabs.map((it) => h('a', { href: `#/${it.r}`, class: route === it.r ? 'on' : '' },
+      icon(it.ic), h('span', { text: it.r === 'overview' ? t('n_home') : it.r === 'fleets' ? t('n_fleets_short') : t(it.k) }),
+      it.red && it.count ? h('span', { class: 'dot' }, fmt(it.count > 99 ? 99 : it.count)) : null)));
+    $('tab-nav').style.gridTemplateColumns = `repeat(${tabs.length}, 1fr)`;
+
+    const box = $('company-box');
+    if (state.session.platform) {
+      const list = state.companies || state.session.companies || [];
+      const sel = h('select', { 'aria-label': t('company'), onchange: (e) => { state.orgId = e.target.value; pref.set('am_org', state.orgId); state.data = null; go('overview'); } },
+        state.orgId ? null : h('option', { value: '', text: '—' }),
+        list.map((c) => h('option', { value: c.orgId, text: c.name, selected: c.orgId === state.orgId })));
+      put(box, h('div', { class: 'lbl', text: t('viewing') }), list.length ? sel : h('div', { class: 'name', text: '—' }));
+    } else {
+      put(box, h('div', { class: 'lbl', text: t('company') }), h('div', { class: 'name', text: state.session.name }));
+    }
+    put($('who'), h('b', { text: state.session.platform ? 'AutoMind' : state.session.name }), t(`role_${state.session.role}`));
+    $('updated').textContent = state.data && route !== 'companies' ? `${t('updated')} ${ago(state.data.generatedAt)}` : '';
+    const canEnroll = state.orgId && (state.session.platform || ['org_admin', 'fleet_manager'].includes(state.session.role));
+    $('enroll-open').hidden = !canEnroll || route === 'companies';
   }
 
-  function renderKpis(d) {
-    const k = d.totals;
-    clear($('kpis')).append(...[
-      kpi(t('k_total'), num(k.vehicles), 'blue', () => focusTable({})),
-      kpi(t('k_repair'), num(k.needsRepair), 'red', () => focusTable({ prio: 'repair' })),
-      kpi(t('k_attention'), num(k.attention), 'amber', () => focusTable({ prio: 'attention' })),
-      kpi(t('k_ok'), num(k.healthy), 'green', () => focusTable({ prio: 'ok' })),
-      kpi(t('k_nodata'), num(k.noData), 'grey', () => focusTable({ prio: 'nodata' })),
-      kpi(t('k_stale'), num(k.stale), 'amber', () => focusTable({ stale: true })),
-      kpi(t('k_avg'), h('span', { dir: 'ltr' }, num(k.avgScore), h('small', { class: 'muted', text: ' /100' }))),
-      kpi(t('k_km'), num(k.totalKm)),
-      kpi(t('k_fuel'), k.avgLPer100 === null ? num(null)
-        : h('span', { dir: 'ltr' }, num(k.avgLPer100, 1), h('small', { class: 'muted', text: ' L/100' }))),
-      k.pendingVins > 0 ? kpi(t('k_pending'), num(k.pendingVins), 'grey') : null,
-    ].filter(Boolean));
+  function setTitle(title, crumbs) {
+    $('page-title').textContent = title;
+    put($('crumb'), (crumbs || []).map((c, i) => [i ? ' / ' : null, c.r ? h('a', { href: `#/${c.r}`, text: c.text }) : c.text]));
+    document.title = `${title} · AutoMind Fleet`;
   }
 
+  // ================================================================ router
+  function go(route) { if (location.hash === `#/${route}`) render(); else location.hash = `#/${route}`; }
+  function parse() {
+    const m = /^#\/([a-z]+)(?:\/(.+))?$/.exec(location.hash || '');
+    return { route: m ? m[1] : '', arg: m && m[2] ? decodeURIComponent(m[2]) : null };
+  }
+
+  let renderSeq = 0;
+  async function render() {
+    const seq = ++renderSeq;
+    let { route, arg } = parse();
+    if (!route) route = state.session.platform ? 'companies' : 'overview';
+    if (route !== 'companies' && !state.orgId) route = 'companies';
+    renderChrome(route);
+    const view = $('view');
+    put(view, h('div', { class: 'grid g-4' }, [1, 2, 3, 4].map(() => h('div', { class: 'skel', style: 'height:118px' }))),
+      h('div', { class: 'skel', style: 'height:340px' }));
+    try {
+      if (route === 'companies') { await loadCompanies(true); if (seq !== renderSeq) return; viewCompanies(view); }
+      else {
+        await loadCompany();
+        let car = null;
+        if (route === 'car') car = await api(orgPath(`/vehicles/${encodeURIComponent(arg)}`));
+        if (seq !== renderSeq) return;
+        renderChrome(route);
+        if (route === 'repair') viewRepair(view);
+        else if (route === 'cars') viewCars(view);
+        else if (route === 'faults') viewFaults(view);
+        else if (route === 'fleets') viewFleets(view);
+        else if (route === 'car') viewCar(view, car);
+        else viewOverview(view);
+      }
+    } catch (e) {
+      if (seq !== renderSeq) return;
+      if (e.status === 401) { signOut(); return; }
+      put(view, h('div', { class: 'card empty err-t', text: e.message }));
+    }
+    window.scrollTo(0, 0);
+  }
+
+  // ================================================================ shared pieces
   const BANDS = ['EXCELLENT', 'GOOD', 'NEEDS_ATTENTION', 'CRITICAL', 'NO_DATA'];
-  function renderMix(d) {
-    const total = BANDS.reduce((a, b) => a + (d.bands[b] || 0), 0);
-    const mix = clear($('mix'));
-    const legend = clear($('mix-legend'));
-    for (const b of BANDS) {
-      const n = d.bands[b] || 0;
-      if (n > 0) mix.append(h('span', { class: `b-${b}`, style: `flex:${n}`, title: `${t('b_' + b)}: ${n}` }));
-      legend.append(h('span', null, h('i', { class: `b-${b}` }), `${t('b_' + b)} `, num(n)));
+  const BAND_VAR = { EXCELLENT: '--green', GOOD: '--green', NEEDS_ATTENTION: '--amber', CRITICAL: '--red', NO_DATA: '--grey' };
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  function kpi(label, value, opts) {
+    const o = opts || {};
+    return h('div', { class: `card kpi ${o.cls || ''} ${o.onclick ? 'click' : ''}`, onclick: o.onclick, role: o.onclick ? 'button' : null,
+      tabindex: o.onclick ? '0' : null, onkeydown: o.onclick ? (e) => { if (e.key === 'Enter') o.onclick(); } : null, style: o.k ? `--k: var(${o.k})` : null },
+      h('div', { class: 'lbl' }, o.k ? h('i') : null, label), h('div', { class: 'val' }, value),
+      o.foot ? h('div', { class: 'foot-l' }, o.foot) : null);
+  }
+
+  function ring(score) {
+    const r = 30, c = 2 * Math.PI * r, v = score === null || score === undefined ? 0 : score;
+    const color = v >= 70 ? cssVar('--green') : v >= 50 ? cssVar('--amber') : cssVar('--red');
+    return s('svg', { class: 'ring', viewBox: '0 0 76 76', role: 'img', 'aria-label': `${fmt(score)} / 100` },
+      s('circle', { class: 'bg', cx: 38, cy: 38, r }),
+      s('circle', { cx: 38, cy: 38, r, stroke: color, 'stroke-linecap': 'round', 'stroke-dasharray': `${(v / 100) * c} ${c}`, transform: 'rotate(-90 38 38)' }),
+      s('text', { x: 38, y: 39 }, fmt(score)));
+  }
+
+  function donut(bands, total) {
+    const r = 52, c = 2 * Math.PI * r;
+    let off = 0;
+    const segs = BANDS.filter((b) => bands[b] > 0).map((b) => {
+      const len = (bands[b] / Math.max(total, 1)) * c;
+      const seg = s('circle', { cx: 66, cy: 66, r, fill: 'none', 'stroke-width': 16, stroke: cssVar(BAND_VAR[b]),
+        'stroke-dasharray': `${Math.max(len - 2, 0.5)} ${c}`, 'stroke-dashoffset': -off, transform: 'rotate(-90 66 66)',
+        opacity: b === 'GOOD' ? '.6' : '1' });
+      off += len; return seg;
+    });
+    return s('svg', { class: 'donut', viewBox: '0 0 132 132', role: 'img', 'aria-label': t('health_mix') },
+      s('circle', { cx: 66, cy: 66, r, fill: 'none', 'stroke-width': 16, stroke: cssVar('--surface-3') }), ...segs,
+      s('text', { class: 'big', x: 66, y: 68 }, fmt(total)), s('text', { class: 'lbl', x: 66, y: 86 }, t('cars_n')));
+  }
+
+  const mixbar = (counts) => h('div', { class: 'mixbar', 'aria-hidden': 'true' },
+    [['repair', '--red'], ['attention', '--amber'], ['ok', '--green'], ['nodata', '--grey']]
+      .filter(([k]) => counts[k] > 0).map(([k, v]) => h('span', { style: `flex:${counts[k]};background:var(${v})` })));
+
+  const scoreBox = (r) => h('span', { class: `score ${r.priority === 'repair' ? 'CRITICAL' : r.band || ''}` }, r.score === null || r.score === undefined ? '—' : fmt(r.score));
+  const pill = (p) => h('span', { class: `pill ${p}`, text: t('p_' + p) });
+  const openCar = (id) => go(`car/${encodeURIComponent(id)}`);
+
+  function filterCars(patch) {
+    state.filter = { q: '', prio: 'all', fleet: '', stale: false, ...patch };
+    state.page = 0;
+    go('cars');
+  }
+
+  // ================================================================ owner: companies
+  function viewCompanies(view) {
+    setTitle(t('o_title'), []);
+    const list = state.companies || [];
+    renderChrome('companies');
+    if (!list.length) { put(view, h('div', { class: 'card empty', text: t('no_companies') })); return; }
+    const sum = (k) => list.reduce((a, c) => a + (c[k] || 0), 0);
+    const withData = sum('withData');
+    const avgScore = withData ? list.reduce((a, c) => a + (c.avgScore || 0) * c.withData, 0) / withData : null;
+    const vehicles = sum('vehicles'), repair = sum('needsRepair');
+
+    const alerts = [];
+    for (const c of list) {
+      if (c.vehicles && c.needsRepair / c.vehicles >= 0.1) alerts.push({ cls: 'red', ic: 'wrench', title: `${c.name}: ${fmt(c.needsRepair)} ${t('repairs_n')}`, sub: `${t('a_repair')} · ${fmt(Math.round((c.needsRepair / c.vehicles) * 100))}%`, org: c.orgId });
+      if (c.pendingVins) alerts.push({ cls: 'amber', ic: 'plug', title: `${c.name}: ${fmt(c.pendingVins)}`, sub: t('a_pending'), org: c.orgId });
+      if (c.vehicles && c.stale / c.vehicles >= 0.05) alerts.push({ cls: 'amber', ic: 'clock', title: `${c.name}: ${fmt(c.stale)}`, sub: t('a_stale'), org: c.orgId });
     }
-    const note = clear($('mix-note'));
-    if (total) note.append(num(total), ` ${t('cars_n')}`);
+    const openOrg = (orgId) => { state.orgId = orgId; pref.set('am_org', orgId); state.data = null; go('overview'); };
+
+    put(view,
+      h('div', { class: 'hello' }, h('div', null, h('h2', { text: t('o_title') }), h('p', { text: t('o_sub') }))),
+      h('div', { class: 'grid g-4' },
+        kpi(t('n_companies'), num(list.length), { k: '--accent' }),
+        kpi(t('k_total'), num(vehicles), { k: '--blue', foot: [num(withData), ' ', t('k_scanned')] }),
+        kpi(t('k_repair'), num(repair), { cls: 'hot', foot: vehicles ? [num(Math.round((repair / vehicles) * 100)), '% ', t('k_share')] : null }),
+        h('div', { class: 'card kpi' }, h('div', { class: 'lbl', text: t('k_avg') }),
+          h('div', { class: 'kpi-ring', style: 'margin-top:8px' }, ring(avgScore === null ? null : Math.round(avgScore)),
+            h('div', { class: 'muted small' }, num(sum('totalKm')), ` ${t('k_km')}`)))),
+      h('div', { class: 'grid g-main' },
+        h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fill,minmax(260px,1fr));align-content:start' },
+          list.map((c) => h('div', { class: 'card fleet-card co-card', role: 'button', tabindex: '0', onclick: () => openOrg(c.orgId),
+            onkeydown: (e) => { if (e.key === 'Enter') openOrg(c.orgId); } },
+            h('div', { class: 'top' }, h('div', { class: 'name', text: c.name }), h('span', { class: 'muted small' }, num(c.vehicles), ` ${t('cars_n')}`)),
+            h('div', { class: 'big' }, num(c.avgScore), h('span', { class: 'muted small', text: ` / 100 · ${t('k_avg')}` })),
+            mixbar({ repair: c.needsRepair, attention: c.attention, ok: c.healthy, nodata: c.noData }),
+            h('div', { class: 'stats' }, h('span', { class: 'r' }, num(c.needsRepair), ` ${t('repairs_n')}`),
+              h('span', null, num(c.attention), ` ${t('p_attention')}`), h('span', null, num(c.stale), ` ${t('silent_n')}`)),
+            h('div', { style: 'margin-top:14px' }, h('span', { class: 'link', text: `${t('o_open')} ${lang === 'ar' ? '←' : '→'}` }))))),
+        h('div', { class: 'card', style: 'align-self:start' }, h('div', { class: 'card-head' }, h('h2', { text: t('o_alerts') })),
+          alerts.length ? alerts.map((a) => h('div', { class: `alert ${a.cls}`, role: 'button', tabindex: '0', style: 'cursor:pointer', onclick: () => openOrg(a.org) },
+            h('div', { class: 'ico' }, icon(a.ic)), h('div', null, h('b', { text: a.title }), h('span', { text: a.sub }))))
+            : h('div', { class: 'empty ok', text: t('o_no_alerts') }))));
   }
 
-  function scoreBox(r) {
-    return h('div', { class: `score ${r.band || ''}` }, r.score === null ? '—' : num(r.score));
+  // ================================================================ company: overview
+  function viewOverview(view) {
+    const d = state.data, k = d.totals;
+    setTitle(d.org.name, state.session.platform ? [{ r: 'companies', text: t('n_companies') }] : []);
+    const hour = new Date().getHours();
+    const queue = d.vehicles.filter((r) => r.priority === 'repair').slice(0, 7);
+    const maxFault = Math.max(1, ...d.topFaults.map((f) => f.vehicles));
+    const bandTotal = BANDS.reduce((a, b) => a + (d.bands[b] || 0), 0);
+
+    put(view,
+      h('div', { class: 'hello' },
+        h('div', null, h('h2', { text: t(hour < 12 ? 'hello_m' : 'hello_e') }), h('p', null, t('hello_sub'), ' · ', num(d.fleets.length), ` ${t('fleets')}`))),
+      h('div', { class: 'grid g-4' },
+        kpi(t('k_total'), num(k.vehicles), { k: '--blue', onclick: () => filterCars({}), foot: k.pendingVins ? [num(k.pendingVins), ' ', t('k_pending')] : [num(k.withData), ' ', t('k_scanned')] }),
+        kpi(t('k_repair'), num(k.needsRepair), { cls: 'hot', onclick: () => go('repair'), foot: k.vehicles ? [num(Math.round((k.needsRepair / k.vehicles) * 100)), '% ', t('k_share')] : null }),
+        h('div', { class: 'card kpi' }, h('div', { class: 'lbl', text: t('k_avg') }),
+          h('div', { class: 'kpi-ring', style: 'margin-top:8px' }, ring(k.avgScore === null ? null : Math.round(k.avgScore)),
+            h('div', { class: 'muted small' }, num(k.withData), ` ${t('k_scanned')}`))),
+        kpi(t('k_fuel'), k.avgLPer100 === null ? '—' : h('span', { dir: 'ltr' }, num(k.avgLPer100, 1), h('small', { text: ' L/100' })),
+          { foot: [num(k.totalKm), ' ', t('k_km')] })),
+      h('div', { class: 'chips' },
+        chip(t('k_attention'), k.attention, '--amber', () => filterCars({ prio: 'attention' })),
+        chip(t('k_ok'), k.healthy, '--green', () => filterCars({ prio: 'ok' })),
+        chip(t('k_nodata'), k.noData, '--grey', () => filterCars({ prio: 'nodata' })),
+        chip(t('k_stale'), k.stale, '--amber', () => filterCars({ stale: true }))),
+      h('div', { class: 'grid g-main' },
+        h('div', { class: 'card' },
+          h('div', { class: 'card-head' }, h('h2', { text: t('repair_queue') }), h('a', { href: '#/repair', class: 'small' }, `${t('see_all')} (`, num(k.needsRepair), ')')),
+          queue.length ? h('div', { class: 'qlist' }, queue.map(queueRow))
+            : h('div', { class: 'empty ok', text: t('no_repair') })),
+        h('div', { class: 'stack' },
+          h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('health_mix') })),
+            h('div', { class: 'donut-wrap' }, donut(d.bands, bandTotal),
+              h('div', { class: 'legend' }, BANDS.map((b) => h('div', null, h('i', { class: `c-${b}` }), t('b_' + b), h('b', null, num(d.bands[b] || 0))))))),
+          h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('top_faults') }), h('a', { href: '#/faults', class: 'small', text: t('see_all') })),
+            d.topFaults.length ? d.topFaults.slice(0, 6).map((f) => faultRow(f, maxFault)) : h('div', { class: 'empty', text: t('none') })))),
+      d.fleets.length ? h('div', null,
+        h('div', { class: 'card-head', style: 'margin:4px 2px 12px' }, h('h2', { text: t('fleets') })),
+        h('div', { class: 'grid g-3' }, d.fleets.map(fleetCard))) : null);
   }
 
-  function carLine(r) {
-    return h('div', { class: 'row', onclick: () => openCar(r.vehicleId) },
+  function queueRow(r) {
+    return h('a', { href: `#/car/${encodeURIComponent(r.vehicleId)}`, class: 'qrow' },
       scoreBox(r),
-      h('div', { class: 'grow' },
-        h('div', { class: 'title', text: r.label || r.vin || r.vehicleId }),
-        h('div', { class: 'sub', text: r.reasonAr })),
-      h('div', { class: 'muted small', text: ago(r.lastSeenAt) }));
+      h('span', { class: 'qbody' }, h('span', { class: 'qname', text: r.label }), h('span', { class: 'qwhy', text: r.reasonAr })),
+      h('span', { class: 'qmeta' }, r.fleetName ? h('span', { class: 'hide-m', text: r.fleetName }) : null, h('span', { text: ago(r.lastSeenAt) })));
   }
 
-  function renderQueue(d) {
-    const q = d.vehicles.filter((r) => r.priority === 'repair').slice(0, 8);
-    const el = clear($('queue'));
-    if (q.length === 0) el.append(h('div', { class: 'empty', text: t('no_repair') }));
-    else el.append(...q.map(carLine));
+  function chip(label, n, k, onclick) {
+    return h('button', { type: 'button', class: 'stat-chip', style: `--k: var(${k})`, onclick }, h('i'), label, ' ', h('b', null, num(n)));
+  }
+  function faultRow(f, max) {
+    return h('div', { class: 'fault-row', role: 'button', tabindex: '0', onclick: () => filterCars({ q: f.code }),
+      onkeydown: (e) => { if (e.key === 'Enter') filterCars({ q: f.code }); } },
+      h('code', { text: f.code }), h('span', { class: 't', text: f.titleAr }),
+      h('span', { class: `bar ${f.critical ? 'crit' : ''}` }, h('span', { style: `width:${(f.vehicles / max) * 100}%` })), num(f.vehicles));
+  }
+  function fleetCard(f) {
+    const rows = state.data.vehicles.filter((r) => r.fleetId === f.fleetId);
+    const c = { repair: 0, attention: 0, ok: 0, nodata: 0 };
+    rows.forEach((r) => { c[r.priority]++; });
+    return h('div', { class: 'card fleet-card', role: 'button', tabindex: '0', onclick: () => filterCars({ fleet: f.fleetId }),
+      onkeydown: (e) => { if (e.key === 'Enter') filterCars({ fleet: f.fleetId }); } },
+      h('div', { class: 'top' }, h('div', { class: 'name', text: f.name }), h('span', { class: 'muted small' }, num(f.vehicles), ` ${t('cars_n')}`)),
+      h('div', { class: 'big' }, num(f.avgScore), h('span', { class: 'muted small', text: ' / 100' })),
+      mixbar(c),
+      h('div', { class: 'stats' }, h('span', { class: 'r' }, num(f.needsRepair), ` ${t('repairs_n')}`), h('span', null, num(f.stale), ` ${t('silent_n')}`)));
   }
 
-  function renderFaults(d) {
-    const el = clear($('faults'));
-    if (d.topFaults.length === 0) { el.append(h('div', { class: 'empty', text: t('none') })); return; }
-    const max = Math.max(...d.topFaults.map((f) => f.vehicles));
-    for (const f of d.topFaults) {
-      el.append(h('div', { class: 'row', onclick: () => focusTable({ q: f.code }) },
-        h('code', { text: f.code }),
-        h('div', { class: 'grow' }, h('div', { class: 'sub', text: f.titleAr })),
-        h('div', { class: `bar ${f.critical ? 'crit' : ''}` }, h('span', { style: `width:${(f.vehicles / max) * 100}%` })),
-        num(f.vehicles)));
-    }
+  // ================================================================ company: repair
+  function viewRepair(view) {
+    const d = state.data;
+    setTitle(t('n_repair'), [{ r: 'overview', text: d.org.name }]);
+    const rows = d.vehicles.filter((r) => r.priority === 'repair');
+    put(view,
+      h('p', { class: 'muted', style: 'margin:0', text: t('repair_intro') }),
+      rows.length ? h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fill,minmax(320px,1fr))' },
+        rows.map((r) => h('div', { class: 'card car-tile', role: 'button', tabindex: '0', onclick: () => openCar(r.vehicleId),
+          onkeydown: (e) => { if (e.key === 'Enter') openCar(r.vehicleId); } },
+          scoreBox(r),
+          h('div', { class: 'body' }, h('div', { class: 'name', text: r.label }), h('div', { class: 'why', text: r.reasonAr }),
+            h('div', { class: 'meta' }, h('span', null, ltr(r.vin)), r.fleetName ? h('span', { text: r.fleetName }) : null,
+              h('span', { text: ago(r.lastSeenAt) })))))) : h('div', { class: 'card empty ok', text: t('no_repair') }));
   }
 
-  function renderFleets(d) {
-    const el = clear($('fleets'));
-    if (d.fleets.length === 0) { el.append(h('div', { class: 'empty', text: t('none') })); return; }
-    el.append(h('table', { class: 'mini' },
-      h('tr', null, h('th', { text: t('c_fleet') }), h('th', { text: t('cars_n') }), h('th', { text: t('k_avg') }),
-        h('th', { text: t('k_repair') }), h('th', { text: t('k_stale') })),
-      ...d.fleets.map((f) => h('tr', { style: 'cursor:pointer', onclick: () => focusTable({ fleet: f.fleetId }) },
-        h('td', { text: f.name }), h('td', null, num(f.vehicles)), h('td', null, num(f.avgScore)),
-        h('td', null, num(f.needsRepair)), h('td', null, num(f.stale))))));
-  }
-
-  function renderModels(d) {
-    const el = clear($('models'));
-    if (d.models.length === 0) { el.append(h('div', { class: 'empty', text: t('none') })); return; }
-    el.append(h('table', { class: 'mini' },
-      h('tr', null, h('th', { text: t('c_car') }), h('th', { text: t('cars_n') }), h('th', { text: t('k_avg') }),
-        h('th', { text: t('k_repair') })),
-      ...d.models.map((m) => h('tr', null,
-        h('td', { text: m.label }), h('td', null, num(m.vehicles)), h('td', null, num(m.avgScore)),
-        h('td', null, num(m.needsRepair))))));
-  }
-
-  // ------------------------------------------------------------------ table
+  // ================================================================ company: cars
   const COLS = [
     { k: 'priority', t: 'c_prio', v: (r) => ({ repair: 0, attention: 1, nodata: 2, ok: 3 })[r.priority] },
     { k: 'label', t: 'c_car', v: (r) => r.label },
-    { k: 'vin', t: 'c_vin', v: (r) => r.vin || '' },
-    { k: 'fleet', t: 'c_fleet', v: (r) => r.fleetName || '' },
+    { k: 'vin', t: 'c_vin', v: (r) => r.vin || '', cls: 'hide-m' },
+    { k: 'fleet', t: 'c_fleet', v: (r) => r.fleetName || '', cls: 'hide-m' },
     { k: 'score', t: 'c_score', v: (r) => (r.score === null ? 999 : r.score) },
-    { k: 'faults', t: 'c_faults', v: (r) => r.criticalFaults * 1000 + r.faultCount },
-    { k: 'reason', t: 'c_reason', v: (r) => r.reasonAr },
+    { k: 'faults', t: 'c_faults', v: (r) => r.criticalFaults * 1000 + r.faultCount, cls: 'hide-m' },
+    { k: 'reason', t: 'c_reason', v: (r) => r.reasonAr, cls: 'hide-m' },
     { k: 'seen', t: 'c_seen', v: (r) => (r.lastSeenAt ? -Date.parse(r.lastSeenAt) : 0) },
-    { k: 'km', t: 'c_km', v: (r) => r.tripKm },
-    { k: 'fuel', t: 'c_fuel', v: (r) => (r.avgLPer100 === null ? 999 : r.avgLPer100) },
+    { k: 'km', t: 'c_km', v: (r) => r.tripKm, cls: 'hide-m' },
+    { k: 'fuel', t: 'c_fuel', v: (r) => (r.avgLPer100 === null ? 999 : r.avgLPer100), cls: 'hide-m' },
   ];
 
-  function renderFilters(d) {
-    $('search').value = state.filter.q;
-    $('stale-only').checked = state.filter.stale;
-    const counts = { all: d.vehicles.length };
-    for (const r of d.vehicles) counts[r.priority] = (counts[r.priority] || 0) + 1;
-    clear($('chips')).append(...['all', 'repair', 'attention', 'nodata', 'ok'].map((p) =>
-      h('button', {
-        type: 'button', class: `chip ${state.filter.prio === p ? 'on' : ''}`,
-        onclick: () => { state.filter.prio = p; state.page = 0; renderFilters(d); renderTable(); },
-      }, `${t('p_' + p)} `, num(counts[p] || 0))));
-    const sel = clear($('fleet-filter'));
-    sel.append(h('option', { value: '', text: t('all_fleets') }),
-      ...d.fleets.map((f) => h('option', { value: f.fleetId, text: f.name, selected: state.filter.fleet === f.fleetId })));
-    sel.hidden = d.fleets.length < 2;
-    const head = clear($('cars-head'));
-    for (const c of COLS) {
-      const sorted = state.sort.col === c.k;
-      head.append(h('th', {
-        class: `${sorted ? 'sorted' : ''} ${sorted && state.sort.asc ? 'asc' : ''}`,
-        text: t(c.t),
-        onclick: () => {
-          state.sort = { col: c.k, asc: sorted ? !state.sort.asc : true };
-          renderFilters(d); renderTable();
-        },
-      }));
-    }
-  }
-
   function filtered() {
-    const f = state.filter;
-    const q = f.q.trim().toUpperCase();
+    const f = state.filter, q = f.q.trim().toUpperCase();
     let rows = state.data.vehicles.filter((r) =>
-      (f.prio === 'all' || r.priority === f.prio) &&
-      (!f.fleet || r.fleetId === f.fleet) &&
-      (!f.stale || r.stale) &&
-      (!q || (r.vin || '').includes(q) || r.label.toUpperCase().includes(q) ||
-        r.codes.some((c) => c.includes(q)) || r.reasonAr.includes(f.q.trim())));
+      (f.prio === 'all' || r.priority === f.prio) && (!f.fleet || r.fleetId === f.fleet) && (!f.stale || r.stale) &&
+      (!q || (r.vin || '').includes(q) || r.label.toUpperCase().includes(q) || r.codes.some((c) => c.includes(q)) || r.reasonAr.includes(f.q.trim())));
     if (state.sort.col) {
-      const col = COLS.find((c) => c.k === state.sort.col);
-      const dir = state.sort.asc ? 1 : -1;
-      rows = [...rows].sort((a, b) => {
-        const x = col.v(a), y = col.v(b);
-        return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
-      });
+      const col = COLS.find((c) => c.k === state.sort.col), dir = state.sort.asc ? 1 : -1;
+      rows = [...rows].sort((a, b) => { const x = col.v(a), y = col.v(b); return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir; });
     }
     return rows;
   }
 
-  function renderTable() {
-    const rows = filtered();
-    const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-    state.page = Math.min(state.page, pages - 1);
-    const slice = rows.slice(state.page * PAGE, state.page * PAGE + PAGE);
-    clear($('cars-body')).append(...slice.map((r) => h('tr', { onclick: () => openCar(r.vehicleId) },
-      h('td', null, h('span', { class: `prio ${r.priority}`, text: t('p_' + r.priority) })),
-      h('td', null, r.label, r.stale ? h('span', { class: 'stale', text: '● ' + ago(r.lastSeenAt) }) : null),
-      h('td', null, latin(r.vin)),
-      h('td', { text: r.fleetName || '—' }),
-      h('td', null, scoreBox(r)),
-      h('td', null, num(r.faultCount), r.criticalFaults ? h('span', { class: 'err-t', dir: 'ltr', text: ` (${r.criticalFaults}!)` }) : null),
-      h('td', { class: 'muted', text: r.reasonAr }),
-      h('td', { class: 'muted', text: ago(r.lastSeenAt) }),
-      h('td', null, num(r.tripKm)),
-      h('td', null, num(r.avgLPer100, 1)))));
-    if (slice.length === 0) {
-      $('cars-body').append(h('tr', null, h('td', { colspan: COLS.length, class: 'empty', text: t('none') })));
+  function viewCars(view) {
+    const d = state.data;
+    setTitle(t('n_cars'), [{ r: 'overview', text: d.org.name }]);
+    $('global-search').value = state.filter.q;
+    const counts = { all: d.vehicles.length };
+    d.vehicles.forEach((r) => { counts[r.priority] = (counts[r.priority] || 0) + 1; });
+    const tbody = h('tbody'), info = h('span', { class: 'muted small' }), head = h('tr');
+    const seg = h('div', { class: 'seg', role: 'group' });
+    const prev = h('button', { class: 'btn sm ghost', text: lang === 'ar' ? '→' : '←', 'aria-label': 'previous', onclick: () => { state.page--; fill(); } });
+    const next = h('button', { class: 'btn sm ghost', text: lang === 'ar' ? '←' : '→', 'aria-label': 'next', onclick: () => { state.page++; fill(); } });
+
+    function fill() {
+      const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length / PAGE));
+      state.page = Math.max(0, Math.min(state.page, pages - 1));
+      const slice = rows.slice(state.page * PAGE, state.page * PAGE + PAGE);
+      put(tbody, slice.length ? slice.map((r) => h('tr', { onclick: () => openCar(r.vehicleId) },
+        h('td', null, pill(r.priority)),
+        h('td', null, h('div', { class: 'car-name', text: r.label }), r.stale ? h('div', { class: 'stale-dot', text: `● ${ago(r.lastSeenAt)}` }) : null),
+        h('td', { class: 'hide-m' }, ltr(r.vin)), h('td', { class: 'muted hide-m nowrap', text: r.fleetName || '—' }),
+        h('td', null, scoreBox(r)),
+        h('td', { class: 'hide-m' }, num(r.faultCount), r.criticalFaults ? h('span', { class: 'err-t', dir: 'ltr', text: ` (${r.criticalFaults}!)` }) : null),
+        h('td', { class: `reason hide-m ${r.priority === 'repair' ? 'red' : ''}`, text: r.reasonAr }),
+        h('td', { class: 'muted', text: ago(r.lastSeenAt) }), h('td', { class: 'hide-m' }, num(r.tripKm)), h('td', { class: 'hide-m' }, num(r.avgLPer100, 1))))
+        : h('tr', null, h('td', { colspan: COLS.length, class: 'empty', text: t('none') })));
+      info.textContent = `${t('page')} ${fmt(state.page + 1)} ${t('of')} ${fmt(pages)} · ${fmt(rows.length)} ${t('cars_n')}`;
+      prev.disabled = state.page === 0; next.disabled = state.page >= pages - 1;
+      put(head, COLS.map((c) => {
+        const on = state.sort.col === c.k;
+        return h('th', { class: `sortable ${c.cls || ''} ${on ? 'sorted' : ''} ${on && state.sort.asc ? 'asc' : ''}`, text: t(c.t),
+          onclick: () => { state.sort = { col: c.k, asc: on ? !state.sort.asc : true }; fill(); } });
+      }));
+      put(seg, ['all', 'repair', 'attention', 'nodata', 'ok'].map((p) => h('button', { type: 'button', class: state.filter.prio === p ? 'on' : '',
+        onclick: () => { state.filter.prio = p; state.page = 0; fill(); } }, t('p_' + p), h('b', null, num(counts[p] || 0)))));
     }
-    $('page-info').textContent = `${t('page')} ${state.page + 1} ${t('of')} ${pages} · ${rows.length} ${t('cars_n')}`;
-    $('prev').disabled = state.page === 0;
-    $('next').disabled = state.page >= pages - 1;
+    const fleetSel = h('select', { 'aria-label': t('fleet'), onchange: (e) => { state.filter.fleet = e.target.value; state.page = 0; fill(); } },
+      h('option', { value: '', text: t('all_fleets') }), d.fleets.map((f) => h('option', { value: f.fleetId, text: f.name, selected: state.filter.fleet === f.fleetId })));
+    const staleBox = h('label', { class: 'check', style: 'margin:0' }, h('input', { type: 'checkbox', checked: state.filter.stale,
+      onchange: (e) => { state.filter.stale = e.target.checked; state.page = 0; fill(); } }), t('stale_only'));
+
+    put(view, h('div', { class: 'card' },
+      h('div', { class: 'filters' }, seg, d.fleets.length > 1 ? fleetSel : null, staleBox,
+        h('span', { style: 'flex:1' }), h('button', { class: 'btn sm', text: t('export_csv'), onclick: exportCsv })),
+      h('div', { class: 'table-wrap' }, h('table', { class: 't' }, h('thead', null, head), tbody)),
+      h('div', { class: 'pager' }, prev, info, next)));
+    state._refillCars = fill;
+    fill();
   }
 
   function exportCsv() {
-    const rows = filtered();
-    const esc = (v) => {
-      const s = v === null || v === undefined ? '' : String(v);
-      // Neutralise spreadsheet formulas, then quote.
-      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-      return `"${safe.replace(/"/g, '""')}"`;
-    };
-    const head = ['priority', 'car', 'vin', 'fleet', 'fuel', 'health', 'band', 'faults', 'critical',
-      'codes', 'reason', 'last_seen', 'last_scan', 'km', 'l_per_100', 'silent_7d'];
-    const lines = [head.join(',')].concat(rows.map((r) => [
-      r.priority, r.label, r.vin, r.fleetName, r.fuelType, r.score, r.band, r.faultCount, r.criticalFaults,
-      r.codes.join(' '), r.reasonAr, r.lastSeenAt, r.lastDiagnosticAt, r.tripKm, r.avgLPer100, r.stale,
-    ].map(esc).join(',')));
-    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const a = h('a', { href: URL.createObjectURL(blob), download: `fleet-${new Date().toISOString().slice(0, 10)}.csv` });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const esc = (v) => { const x = v === null || v === undefined ? '' : String(v); const safe = /^[=+\-@\t\r]/.test(x) ? `'${x}` : x; return `"${safe.replace(/"/g, '""')}"`; };
+    const head = ['status', 'car', 'vin', 'fleet', 'fuel', 'health', 'band', 'faults', 'critical', 'codes', 'reason', 'last_seen', 'last_scan', 'km', 'l_per_100', 'silent_7d'];
+    const lines = [head.join(',')].concat(filtered().map((r) => [r.priority, r.label, r.vin, r.fleetName, r.fuelType, r.score, r.band, r.faultCount,
+      r.criticalFaults, r.codes.join(' '), r.reasonAr, r.lastSeenAt, r.lastDiagnosticAt, r.tripKm, r.avgLPer100, r.stale].map(esc).join(',')));
+    const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })),
+      download: `fleet-${new Date().toISOString().slice(0, 10)}.csv` });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  // ------------------------------------------------------------------ detail
-  function fact(label, value) {
-    return h('div', { class: 'fact' }, h('div', { class: 'l', text: label }), h('div', { class: 'v' }, value));
+  // ================================================================ company: faults
+  function viewFaults(view) {
+    const d = state.data;
+    setTitle(t('n_faults'), [{ r: 'overview', text: d.org.name }]);
+    const max = Math.max(1, ...d.topFaults.map((f) => f.vehicles));
+    put(view, h('p', { class: 'muted', style: 'margin:0', text: t('faults_intro') }),
+      h('div', { class: 'card' }, d.topFaults.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' },
+        h('thead', null, h('tr', null, h('th', { text: t('code') }), h('th', { text: t('fault') }), h('th', { text: t('vehicles') }), h('th', { class: 'hide-m' }))),
+        h('tbody', null, d.topFaults.map((f) => h('tr', { onclick: () => filterCars({ q: f.code }) },
+          h('td', null, h('code', { text: f.code })),
+          h('td', null, h('span', { class: f.critical ? 'err-t' : '', text: f.titleAr }), f.critical ? [' ', h('span', { class: 'pill repair', text: t('critical') })] : null),
+          h('td', null, h('b', null, num(f.vehicles))),
+          h('td', { class: 'hide-m', style: 'width:200px' }, h('span', { class: `bar ${f.critical ? 'crit' : ''}`, style: 'width:180px' },
+            h('span', { style: `width:${(f.vehicles / max) * 100}%` }))))))))
+        : h('div', { class: 'empty ok', text: t('none') })));
   }
 
-  async function openCar(vehicleId) {
-    const body = clear($('drawer-body'));
-    body.append(h('p', { class: 'muted', text: '…' }));
-    $('drawer').hidden = false;
-    try {
-      const d = await api(`/v1/orgs/${encodeURIComponent(state.session.orgId)}/vehicles/${encodeURIComponent(vehicleId)}`);
-      clear(body);
-      const v = d.vehicle, s = d.summary, tot = d.totals;
-      // Through h(): it drops the null sections; DOM append would print them.
-      body.append(h('div', null,
-        h('h2', { style: 'font-size:20px;margin-bottom:4px', text: `${v.make} ${v.model} ${v.year}` }),
-        s ? h('div', { style: 'display:flex;gap:10px;align-items:center;margin-bottom:12px' },
-          h('span', { class: `prio ${s.priority}`, text: t('p_' + s.priority) }),
-          scoreBox(s), h('span', { class: 'muted', text: s.reasonAr })) : null,
-        h('div', { class: 'facts' },
-          fact(t('f_vin'), latin(v.vin)),
-          fact(t('f_fuel'), v.fuelType ? t('fuel_' + v.fuelType) : '—'),
-          fact(t('f_fleet'), v.fleetName || '—'),
-          fact(t('f_seen'), s ? ago(s.lastSeenAt) : '—'),
-          fact(t('f_scans'), num(tot && tot.scans)),
-          fact(t('f_trips'), num(tot && tot.trips)),
-          fact(t('f_km'), num(tot && tot.km)),
-          fact(t('f_l100'), num(tot && tot.avgLPer100, 1)),
-          fact(t('f_odo'), num(tot && tot.lastOdometerKm)),
-          fact(t('f_reg'), dateStr(v.registeredAt))),
-        h('h3', { text: t('d_current') }),
-        d.currentFaults.length === 0 ? h('div', { class: 'empty', text: t('none') })
-          : h('div', null, d.currentFaults.map((f) => h('div', { class: `fault ${f.severityKnown ? f.severity : ''}` },
-            h('div', { class: 't' }, h('code', { text: f.code }), ' ', f.titleAr,
-              f.severityKnown ? null : h('span', { class: 'muted small', text: ` · ${t('unknown_sev')}` })),
+  // ================================================================ company: fleets & models
+  function viewFleets(view) {
+    const d = state.data;
+    setTitle(t('n_fleets'), [{ r: 'overview', text: d.org.name }]);
+    put(view,
+      h('div', { class: 'grid g-3' }, d.fleets.map(fleetCard)),
+      h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('models') })),
+        h('div', { class: 'table-wrap' }, h('table', { class: 't' },
+          h('thead', null, h('tr', null, h('th', { text: t('c_car') }), h('th', { text: t('cars_n') }), h('th', { text: t('k_avg') }), h('th', { text: t('k_repair') }))),
+          h('tbody', null, d.models.map((m) => h('tr', { onclick: () => filterCars({ q: m.label }) },
+            h('td', { class: 'car-name', text: m.label }), h('td', null, num(m.vehicles)), h('td', null, num(m.avgScore)),
+            h('td', null, h('span', { class: m.needsRepair ? 'err-t' : '' }, num(m.needsRepair))))))))));
+  }
+
+  // ================================================================ car page
+  function viewCar(view, d) {
+    const v = d.vehicle, sm = d.summary, tot = d.totals;
+    const title = `${v.make} ${v.model} ${v.year}`;
+    setTitle(title, [{ r: 'overview', text: state.data.org.name }, { r: 'cars', text: t('n_cars') }]);
+    const scans = [...d.scans].reverse().slice(-12);
+    const barColor = (sc) => sc >= 70 ? 'var(--green)' : sc >= 50 ? 'var(--amber)' : 'var(--red)';
+
+    put(view,
+      h('div', { class: 'car-hero' },
+        h('div', null,
+          h('div', { class: 'chips', style: 'align-items:center' }, sm ? pill(sm.priority) : null,
+            v.fleetName ? h('span', { class: 'muted small', text: v.fleetName }) : null,
+            sm && sm.stale ? h('span', { class: 'stale-dot', text: `● ${t('k_stale')}` }) : null),
+          h('h2', { text: title }),
+          h('div', { class: 'vin' }, ltr(v.vin), v.fuelType ? ` · ${t('fuel_' + v.fuelType)}` : null)),
+        h('button', { class: 'btn', onclick: () => (history.length > 1 ? history.back() : go('cars')) }, icon('back'), t('back'))),
+      h('div', { class: 'facts' },
+        h('div', { class: `card fact ${sm && sm.priority === 'repair' ? 'kpi hot' : ''}` }, h('div', { class: 'l', text: t('f_health') }),
+          h('div', { class: 'v' }, sm ? scoreBox(sm) : '—')),
+        fact(t('f_seen'), sm ? ago(sm.lastSeenAt) : '—'),
+        fact(t('f_odo'), tot && tot.lastOdometerKm !== null ? [num(tot.lastOdometerKm), ` ${t('u_km')}`] : '—'),
+        fact(t('f_trips'), tot ? [num(tot.trips), ' · ', num(tot.km), ` ${t('u_km')}`] : '—'),
+        fact(t('f_l100'), tot ? num(tot.avgLPer100, 1) : '—'),
+        fact(t('f_scans'), tot ? num(tot.scans) : '—')),
+      h('div', { class: 'grid g-main' },
+        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('d_current') })),
+          d.currentFaults.length ? d.currentFaults.map((f) => h('div', { class: `fault-card ${f.severityKnown ? f.severity : ''}` },
+            h('div', { class: 't' }, h('code', { text: f.code }), h('span', { text: f.titleAr }),
+              f.severityKnown ? null : h('span', { class: 'muted small', text: t('unknown_sev') })),
             f.descriptionAr ? h('p', { text: f.descriptionAr }) : null,
-            f.actionAr ? h('p', { class: 'act' }, h('b', { text: `${t('d_action')}: ` }), f.actionAr) : null))),
-        d.recurring.length ? h('h3', { text: t('d_recurring') }) : null,
-        d.recurring.length ? h('div', null, ...d.recurring.map((r) =>
-          h('div', { class: 'row', style: 'cursor:default' }, h('code', { text: r.code }),
-            h('span', { class: 'muted' }, `${t('d_in_scans')} `, num(r.scans), ` ${t('d_scans_word')}`)))) : null,
-        h('h3', { text: t('d_scans') }),
-        d.scans.length === 0 ? h('div', { class: 'empty', text: t('none') }) : h('table', { class: 'mini' },
-          h('tr', null, h('th', { text: t('t_date') }), h('th', { text: t('t_score') }), h('th', { text: t('t_codes') })),
-          ...d.scans.map((x) => h('tr', null, h('td', { text: dateStr(x.recordedAt) }),
-            h('td', null, h('span', { class: `score ${x.band}` }, num(x.score))),
-            h('td', null, x.codes.length ? x.codes.map((c) => h('code', { text: c, style: 'margin-inline-end:4px' })) : '—')))),
-        h('h3', { text: t('d_trips') }),
-        d.trips.length === 0 ? h('div', { class: 'empty', text: t('none') }) : h('table', { class: 'mini' },
-          h('tr', null, h('th', { text: t('t_date') }), h('th', { text: t('t_dist') }), h('th', { text: t('t_avg') }),
-            h('th', { text: t('t_max') }), h('th', { text: t('f_l100') })),
-          ...d.trips.map((x) => h('tr', null, h('td', { text: dateStr(x.endedAt) }),
-            h('td', { dir: 'ltr' }, num(x.distanceKm, 1), ' km'), h('td', { dir: 'ltr' }, num(x.avgSpeedKph), ' km/h'),
-            h('td', { dir: 'ltr' }, num(x.maxSpeedKph), ' km/h'), h('td', null, num(x.lPer100, 1))))),
-      ));
-    } catch (e) {
-      clear(body).append(h('p', { class: 'error', text: e.message }));
-    }
+            f.actionAr ? h('p', { class: 'act' }, h('b', { text: `${t('d_action')}: ` }), f.actionAr) : null))
+            : h('div', { class: 'empty ok', text: t('no_faults') })),
+        h('div', { class: 'stack' },
+          h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('d_trend') })),
+            scans.length ? h('div', { class: 'trend', dir: 'ltr' }, scans.map((x) => h('div', { class: 'col', title: `${dateStr(x.recordedAt)} · ${x.score}` },
+              h('span', { class: 's', text: fmt(x.score) }),
+              h('span', { class: 'b', style: `height:${Math.max(4, x.score)}%;background:${barColor(x.score)}` }),
+              h('span', { class: 'd', text: dateStr(x.recordedAt, true) })))) : h('div', { class: 'empty', text: t('none') })),
+          d.recurring.length ? h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('d_recurring') })),
+            d.recurring.map((r) => h('div', { class: 'fault-row', style: 'cursor:default' }, h('code', { text: r.code }),
+              h('span', { class: 't' }, `${t('d_in')} `, num(r.scans), ` ${t('d_scans_w')}`)))) : null)),
+      h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fit,minmax(340px,1fr))' },
+        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('d_scans') })),
+          d.scans.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' },
+            h('thead', null, h('tr', null, h('th', { text: t('t_date') }), h('th', { text: t('t_score') }), h('th', { text: t('t_codes') }))),
+            h('tbody', null, d.scans.map((x) => h('tr', { style: 'cursor:default' }, h('td', { class: 'muted', text: dateStr(x.recordedAt) }),
+              h('td', null, h('span', { class: `score ${x.band}`, text: fmt(x.score) })),
+              h('td', null, x.codes.length ? x.codes.map((c) => [h('code', { text: c }), ' ']) : '—'))))))
+            : h('div', { class: 'empty', text: t('none') })),
+        h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: t('d_trips') })),
+          d.trips.length ? h('div', { class: 'table-wrap' }, h('table', { class: 't' },
+            h('thead', null, h('tr', null, h('th', { text: t('t_date') }), h('th', { text: t('t_dist') }), h('th', { text: t('t_avg') }),
+              h('th', { text: t('t_max') }), h('th', { text: t('f_l100') }))),
+            h('tbody', null, d.trips.map((x) => h('tr', { style: 'cursor:default' }, h('td', { class: 'muted', text: dateStr(x.endedAt) }),
+              h('td', null, num(x.distanceKm, 1), ` ${t('u_km')}`), h('td', null, num(x.avgSpeedKph), ` ${t('u_kmh')}`),
+              h('td', null, num(x.maxSpeedKph), ` ${t('u_kmh')}`), h('td', null, num(x.lPer100, 1)))))))
+            : h('div', { class: 'empty', text: t('none') }))));
   }
+  const fact = (l, v) => h('div', { class: 'card fact' }, h('div', { class: 'l', text: l }), h('div', { class: 'v' }, v));
 
-  // ------------------------------------------------------------------ enroll
+  // ================================================================ enroll
   function openEnroll() {
-    const sel = clear($('enroll-fleet'));
-    for (const f of state.data.fleets) sel.append(h('option', { value: f.fleetId, text: f.name }));
-    clear($('enroll-result'));
+    put($('enroll-fleet'), (state.data ? state.data.fleets : []).map((f) => h('option', { value: f.fleetId, text: f.name })));
+    put($('enroll-result'));
     $('enroll').hidden = false;
     $('enroll-vins').focus();
   }
-
   async function submitEnroll(ev) {
     ev.preventDefault();
-    const out = clear($('enroll-result'));
-    out.className = 'result';
-    const btn = ev.submitter || ev.target.querySelector('button[type=submit]');
+    const out = put($('enroll-result')), btn = ev.target.querySelector('button[type=submit]');
     btn.disabled = true;
     try {
-      const r = await api(`/v1/orgs/${encodeURIComponent(state.session.orgId)}/enroll`, {
-        method: 'POST',
-        body: JSON.stringify({ vins: $('enroll-vins').value, fleetId: $('enroll-fleet').value }),
-      });
-      const line = (cls, label, list) => list.length ? h('div', { class: cls },
-        h('b', null, `${label}: `), num(list.length),
-        h('div', { class: 'muted small num', text: list.slice(0, 20).join('  ') + (list.length > 20 ? ' …' : '') })) : null;
-      out.append(...[
-        line('ok-t', t('r_enrolled'), r.enrolled),
-        line('warn-t', t('r_pending'), r.pending),
-        line('err-t', t('r_other'), r.otherOrg),
-        line('err-t', t('r_invalid'), r.invalid)].filter(Boolean));
+      const r = await api(orgPath('/enroll'), { method: 'POST', body: JSON.stringify({ vins: $('enroll-vins').value, fleetId: $('enroll-fleet').value }) });
+      const line = (cls, label, list) => list.length ? h('div', { class: `r-line ${cls}` }, h('b', null, `${label}: `, num(list.length)),
+        h('span', { class: 'muted small num', text: list.slice(0, 20).join('  ') + (list.length > 20 ? ' …' : '') })) : null;
+      add(out, [line('ok-t', t('r_enrolled'), r.enrolled), line('warn-t', t('r_pending'), r.pending),
+        line('err-t', t('r_other'), r.otherOrg), line('err-t', t('r_invalid'), r.invalid)]);
       if (r.enrolled.length) $('enroll-vins').value = '';
-      await load();
-    } catch (e) {
-      out.append(h('div', { class: 'err-t', text: e.message }));
-    } finally {
-      btn.disabled = false;
-    }
+      await loadCompany(true); render();
+    } catch (e) { add(out, [h('div', { class: 'err-t', text: e.message })]); }
+    finally { btn.disabled = false; }
   }
 
-  // ------------------------------------------------------------------ boot
-  async function enterApp() {
-    $('login').hidden = true;
-    $('app').hidden = false;
-    await load();
+  // ================================================================ auth & boot
+  async function signIn(key, remember) {
+    state.key = key;
+    state.session = (await api('/v1/dashboard/session')).session;
+    keyStore.set(key, remember);
+  }
+  function signOut() {
+    keyStore.del();
+    Object.assign(state, { key: null, session: null, data: null, companies: null, orgId: null });
     clearInterval(state.timer);
-    state.timer = setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 120000);
+    $('app').hidden = true; $('login').hidden = false; $('key').value = '';
+    history.replaceState(null, '', location.pathname);
+  }
+  async function enterApp() {
+    const saved = pref.get('am_org', null);
+    if (state.session.platform) {
+      const list = await loadCompanies(true);
+      state.orgId = list.some((c) => c.orgId === saved) ? saved : null;
+    } else state.orgId = state.session.orgId;
+    $('login').hidden = true; $('app').hidden = false;
+    applyPrefs();
+    await render();
+    clearInterval(state.timer);
+    state.timer = setInterval(async () => {
+      if (document.hidden || !$('enroll').hidden) return;
+      if (parse().route === 'car') return;
+      try { if (state.orgId) await loadCompany(true); render(); } catch (_) {}
+    }, 120000);
   }
 
   function wire() {
     document.querySelectorAll('.lang-toggle').forEach((b) => b.addEventListener('click', () => {
-      lang = lang === 'ar' ? 'en' : 'ar';
-      store.setLang(lang);
-      applyLang();
-      if (state.session && state.session.platform) renderCompanies();
-      render();
+      lang = lang === 'ar' ? 'en' : 'ar'; pref.set('am_lang', lang); applyPrefs(); if (state.session) render();
     }));
-
-    $('login-form').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      $('login-error').textContent = '';
-      const key = $('key').value.trim();
-      try {
-        await signIn(key, $('remember').checked);
-        await enterApp();
-      } catch (e) {
-        $('login-error').textContent = e.status === 401 || e.status === 403 ? t('bad_key') : e.message;
-      }
-    });
-
-    // The browser's own "fill out this field" is always in its language.
+    document.querySelectorAll('.theme-toggle').forEach((b) => b.addEventListener('click', () => {
+      theme = theme === 'dark' ? 'light' : 'dark'; pref.set('am_theme', theme); applyPrefs(); if (state.session) render();
+    }));
     $('key').addEventListener('invalid', (e) => e.target.setCustomValidity(t('key_required')));
     $('key').addEventListener('input', (e) => e.target.setCustomValidity(''));
+    $('login-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault(); $('login-error').textContent = '';
+      try { await signIn($('key').value.trim(), $('remember').checked); await enterApp(); }
+      catch (e) { $('login-error').textContent = e.status === 401 || e.status === 403 ? t('bad_key') : e.message; }
+    });
     $('signout').addEventListener('click', signOut);
-    $('company-select').addEventListener('change', (e) => switchCompany(e.target.value));
-    $('refresh').addEventListener('click', () => load().catch((e) => showBanner(e.message)));
-    $('search').addEventListener('input', (e) => { state.filter.q = e.target.value; state.page = 0; renderTable(); });
-    $('fleet-filter').addEventListener('change', (e) => { state.filter.fleet = e.target.value; state.page = 0; renderTable(); });
-    $('stale-only').addEventListener('change', (e) => { state.filter.stale = e.target.checked; state.page = 0; renderTable(); });
-    $('prev').addEventListener('click', () => { state.page--; renderTable(); });
-    $('next').addEventListener('click', () => { state.page++; renderTable(); });
-    $('export').addEventListener('click', exportCsv);
-    $('drawer-close').addEventListener('click', () => { $('drawer').hidden = true; });
-    $('drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') $('drawer').hidden = true; });
+    $('signout-m').addEventListener('click', signOut);
+    $('refresh').addEventListener('click', async () => {
+      try { if (state.orgId) await loadCompany(true); render(); } catch (e) { banner(e.message); }
+    });
+    let st;
+    $('global-search').addEventListener('input', (e) => {
+      clearTimeout(st);
+      const q = e.target.value;
+      st = setTimeout(() => {
+        if (!state.orgId) return;
+        if (parse().route === 'cars' && state._refillCars) { state.filter.q = q; state.page = 0; state._refillCars(); }
+        else filterCars({ q });
+      }, 250);
+    });
     $('enroll-open').addEventListener('click', openEnroll);
     $('enroll-close').addEventListener('click', () => { $('enroll').hidden = true; });
     $('enroll').addEventListener('click', (e) => { if (e.target.id === 'enroll') $('enroll').hidden = true; });
     $('enroll-form').addEventListener('submit', submitEnroll);
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { $('drawer').hidden = true; $('enroll').hidden = true; }
-    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('enroll').hidden = true; });
+    window.addEventListener('hashchange', () => { if (state.session) render(); });
   }
 
   async function boot() {
-    applyLang();
-    wire();
+    applyPrefs(); wire();
     if (state.key) {
-      try {
-        state.session = (await api('/v1/dashboard/session')).session;
-        await enterApp();
-        return;
-      } catch (e) {
-        if (e.status === 401 || e.status === 403) store.del('am_key');
-      }
+      try { state.session = (await api('/v1/dashboard/session')).session; await enterApp(); return; }
+      catch (e) { if (e.status === 401 || e.status === 403) keyStore.del(); }
     }
     $('login').hidden = false;
   }
-
   boot();
 })();
