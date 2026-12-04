@@ -27,7 +27,12 @@ import type { OtaConfig } from '../domain/config';
 import type { ChangeEntry } from '../domain/sync';
 import type { TripRecord } from '../domain/trip';
 import type { ServiceRecord } from '../domain/maintenance';
-import type { CohortStats, FaultBucket } from '../domain/cohort';
+import type {
+  CohortDiagnosticExtra,
+  CohortStats,
+  CohortTripSample,
+  FaultBucket,
+} from '../domain/cohort';
 import type {
   Organization, Fleet, Membership, FleetVehicle,
 } from '../domain/organization';
@@ -106,7 +111,10 @@ export interface CohortRepository {
     codes: readonly string[],
     criticalCount: number,
     bucket: FaultBucket,
+    extra?: CohortDiagnosticExtra,
   ): Promise<void>;
+  /** One atomic aggregate update per finished trip (REQ-COHORT-011). */
+  recordCohortTrip(cohortId: string, sample: CohortTripSample): Promise<void>;
 }
 
 export interface OrganizationRepository {

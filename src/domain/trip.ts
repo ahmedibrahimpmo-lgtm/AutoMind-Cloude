@@ -21,6 +21,14 @@ export interface TripSubmission {
   readonly endOdometerKm: number | null;
   readonly maxSpeedKph: number | null;
   readonly avgSpeedKph: number | null;
+  /**
+   * Fuel burned over the trip, litres, as MEASURED by the phone from the
+   * engine computer (REQ-COHORT-011). null when the car does not report
+   * enough to measure it. Never an estimate from a catalogue figure.
+   */
+  readonly fuelUsedL: number | null;
+  /** How the phone measured it: 'ecu_fuel_rate' | 'mass_air_flow' | 'manifold_pressure'. */
+  readonly fuelMethod: string | null;
   /** DTC codes observed during the trip, if any. Opaque strings (GP-1). */
   readonly dtcCodes: readonly string[];
 }

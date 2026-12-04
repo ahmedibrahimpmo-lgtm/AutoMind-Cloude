@@ -22,7 +22,8 @@ import type { NotificationService } from './notificationService';
 import type { RulesEngine } from './rulesEngine';
 import type { SyncEngineService } from './syncEngineService';
 import type { VehicleProfileService } from './vehicleProfileService';
-import type { CohortService } from './cohortService';
+import { statusOfReports, type CohortService } from './cohortService';
+import { HealthScoreService } from './healthScoreService';
 import type { VehicleRepository } from '../repositories/platform';
 
 /** Anything that can turn an envelope into a diagnosis. */
@@ -33,6 +34,9 @@ export interface DiagnosisRunner {
 const HISTORY_DEPTH = 20;
 
 export class DiagnosticPipeline implements DiagnosisRunner {
+  /** Pure and stateless: scores each scan for the cohort aggregates. */
+  private readonly scorer = new HealthScoreService();
+
   constructor(
     private readonly diagnosis: DiagnosisService,
     private readonly rules: RulesEngine,
@@ -104,10 +108,18 @@ export class DiagnosticPipeline implements DiagnosisRunner {
             const criticalCount = result.reports.filter(
               (rep) => rep.severity === 'CRITICAL' && rep.severityKnown !== false,
             ).length;
+            // Fault-only health and status of THIS scan; maintenance is
+            // excluded so every scan is scored on the same footing.
+            const scan = this.scorer.compute(result.reports, [], null);
             await this.cohorts.recordDiagnostic(
               this.cohorts.idFor(vehicle.make, vehicle.model, vehicle.year),
               msg.payload.dtcCodes,
               criticalCount,
+              {
+                healthScore: scan.score,
+                healthBand: scan.band,
+                status: statusOfReports(result.reports),
+              },
             );
           }
         }

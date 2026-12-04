@@ -253,7 +253,7 @@ export function createApp(config: AppConfig = loadConfig()): Express {
   );
 
   // ---- module 11: trips (Ecosystem diagram) ----
-  const trips = new TripService(platformRepo, syncEngine);
+  const trips = new TripService(platformRepo, syncEngine, cohorts, platformRepo);
 
   // ---- module 12: maintenance (Ecosystem diagram) ----
   const maintenance = new MaintenanceService(platformRepo);

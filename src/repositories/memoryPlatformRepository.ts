@@ -14,12 +14,31 @@ import type { OtaConfig } from '../domain/config';
 import type { ChangeEntry } from '../domain/sync';
 import type { TripRecord } from '../domain/trip';
 import type { ServiceRecord } from '../domain/maintenance';
-import { EMPTY_HISTOGRAM, type CohortStats, type FaultBucket } from '../domain/cohort';
+import {
+  EMPTY_FUEL_HISTOGRAM,
+  EMPTY_HEALTH_BANDS,
+  EMPTY_HISTOGRAM,
+  EMPTY_STATUS_COUNTS,
+  fuelBucketOf,
+  type CohortDiagnosticExtra,
+  type CohortStats,
+  type CohortTripSample,
+  type FaultBucket,
+} from '../domain/cohort';
 import type {
   Organization, Fleet, Membership, FleetVehicle,
 } from '../domain/organization';
 import { NotFoundError } from '../domain/errors';
 import type { PlatformRepository } from './platform';
+
+/** CohortStats minus its id, with every counter (and nested record) writable. */
+type MutableCohort = {
+  -readonly [K in keyof Omit<CohortStats, 'cohortId'>]:
+    Omit<CohortStats, 'cohortId'>[K] extends number | string
+      ? Omit<CohortStats, 'cohortId'>[K]
+      : { -readonly [J in keyof Omit<CohortStats, 'cohortId'>[K]]:
+          Omit<CohortStats, 'cohortId'>[K][J] };
+};
 
 export class MemoryPlatformRepository implements PlatformRepository {
   private readonly users = new Map<string, UserRecord>();
@@ -37,11 +56,7 @@ export class MemoryPlatformRepository implements PlatformRepository {
   private readonly fleetVehicles = new Map<string, FleetVehicle>(); // key fleetId|vehicleId
   private readonly trips = new Map<string, Map<string, TripRecord>>();
   private readonly serviceRecords = new Map<string, ServiceRecord[]>();
-  private readonly cohorts = new Map<string, {
-    vehicleCount: number; diagnosticCount: number; faultCount: number;
-    criticalCount: number; codeFrequency: Record<string, number>;
-    histogram: Record<FaultBucket, number>; updatedAt: string;
-  }>();
+  private readonly cohorts = new Map<string, MutableCohort>();
 
   // ---------------- Users ----------------
 
@@ -247,6 +262,13 @@ export class MemoryPlatformRepository implements PlatformRepository {
       c = {
         vehicleCount: 0, diagnosticCount: 0, faultCount: 0, criticalCount: 0,
         codeFrequency: {}, histogram: { ...EMPTY_HISTOGRAM },
+        healthCount: 0, healthScoreSum: 0,
+        healthBands: { ...EMPTY_HEALTH_BANDS },
+        statusCounts: { ...EMPTY_STATUS_COUNTS },
+        tripCount: 0, tripKmSum: 0,
+        avgSpeedSum: 0, avgSpeedCount: 0, maxSpeedSum: 0, maxSpeedCount: 0,
+        fuelTripCount: 0, fuelLitresSum: 0, fuelKmSum: 0,
+        fuelHistogram: { ...EMPTY_FUEL_HISTOGRAM },
         updatedAt: new Date().toISOString(),
       };
       this.cohorts.set(cohortId, c);
@@ -271,14 +293,45 @@ export class MemoryPlatformRepository implements PlatformRepository {
     codes: readonly string[],
     criticalCount: number,
     bucket: FaultBucket,
+    extra?: CohortDiagnosticExtra,
   ): Promise<void> {
     const c = this.cohortBucket(cohortId);
     c.diagnosticCount += 1;
     c.faultCount += codes.length;
     c.criticalCount += criticalCount;
     c.histogram[bucket] += 1;
+    if (extra) {
+      c.healthCount += 1;
+      c.healthScoreSum += extra.healthScore;
+      c.healthBands[extra.healthBand] += 1;
+      c.statusCounts[extra.status] += 1;
+    }
     for (const code of new Set(codes)) {
       c.codeFrequency[code] = (c.codeFrequency[code] ?? 0) + 1;
+    }
+    c.updatedAt = new Date().toISOString();
+  }
+
+  async recordCohortTrip(
+    cohortId: string,
+    sample: CohortTripSample,
+  ): Promise<void> {
+    const c = this.cohortBucket(cohortId);
+    c.tripCount += 1;
+    c.tripKmSum += sample.distanceKm;
+    if (sample.avgSpeedKph !== null) {
+      c.avgSpeedSum += sample.avgSpeedKph;
+      c.avgSpeedCount += 1;
+    }
+    if (sample.maxSpeedKph !== null) {
+      c.maxSpeedSum += sample.maxSpeedKph;
+      c.maxSpeedCount += 1;
+    }
+    if (sample.fuelLitres !== null && sample.distanceKm > 0) {
+      c.fuelTripCount += 1;
+      c.fuelLitresSum += sample.fuelLitres;
+      c.fuelKmSum += sample.distanceKm;
+      c.fuelHistogram[fuelBucketOf((sample.fuelLitres / sample.distanceKm) * 100)] += 1;
     }
     c.updatedAt = new Date().toISOString();
   }

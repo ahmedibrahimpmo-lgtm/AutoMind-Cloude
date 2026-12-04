@@ -23,7 +23,11 @@ import type { AutoMindRepository } from '../repositories/types';
 import type { PlatformRepository } from '../repositories/platform';
 import type { VehicleStatusEngine } from '../services/vehicleStatusEngine';
 import type { MaintenanceService } from '../services/maintenanceService';
-import type { CohortService } from '../services/cohortService';
+import {
+  CohortService,
+  statusOfReports,
+  type OwnCohortData,
+} from '../services/cohortService';
 import type { HealthScoreService } from '../services/healthScoreService';
 import type { DriverAdvisorService } from '../services/driverAdvisorService';
 import type { DueItem } from '../domain/maintenance';
@@ -91,10 +95,24 @@ export function buildHealthRouter(deps: HealthRouteDeps): Router {
               codeCounts[code] = (codeCounts[code] ?? 0) + 1;
             }
           }
+          // What this car contributed itself, so it is compared with its
+          // PEERS: per-scan health and status, and its recent trips.
+          const recentTrips = await deps.platform.listTrips(token, 50);
+          const own: OwnCohortData = {
+            codeCounts,
+            scanCount: history.length,
+            healthScores: history.map(
+              (rec) => deps.scorer.compute(rec.reports, [], null).score,
+            ),
+            statuses: history.map((rec) => statusOfReports(rec.reports)),
+            trips: recentTrips
+              .map((t) => CohortService.sampleFromTrip(t))
+              .filter((x): x is NonNullable<typeof x> => x !== null),
+          };
           cohort = await deps.cohorts.compare(
             deps.cohorts.idFor(vehicle.make, vehicle.model, vehicle.year),
             analytics,
-            { codeCounts, scanCount: history.length },
+            own,
           );
         }
       } else {

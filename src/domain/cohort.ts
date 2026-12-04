@@ -35,6 +35,57 @@ export function bucketOf(faultCount: number): FaultBucket {
   return 'h11p';
 }
 
+/** Health bands, mirrored from HealthScoreService (kept here: no import cycle). */
+export type CohortHealthBand =
+  | 'EXCELLENT'
+  | 'GOOD'
+  | 'NEEDS_ATTENTION'
+  | 'CRITICAL';
+
+export const HEALTH_BAND_ORDER: readonly CohortHealthBand[] = [
+  'CRITICAL', 'NEEDS_ATTENTION', 'GOOD', 'EXCELLENT',
+];
+
+/** Worst active severity of ONE scan: the car's "status". */
+export type CohortStatus = 'OK' | 'WARNING' | 'CRITICAL';
+
+/** Histogram buckets over litres per 100 km of ONE trip. */
+export type FuelBucket = 'f0' | 'f1' | 'f2' | 'f3' | 'f4' | 'f5';
+
+/** Upper bound (exclusive) of each bucket, in L/100 km. */
+export const FUEL_BUCKET_UPPER: Record<FuelBucket, number> = {
+  f0: 5, f1: 7, f2: 9, f3: 11, f4: 14, f5: Infinity,
+};
+export const FUEL_BUCKET_ORDER: readonly FuelBucket[] = [
+  'f0', 'f1', 'f2', 'f3', 'f4', 'f5',
+];
+
+export function fuelBucketOf(lPer100: number): FuelBucket {
+  for (const b of FUEL_BUCKET_ORDER) {
+    if (lPer100 < FUEL_BUCKET_UPPER[b]) return b;
+  }
+  return 'f5';
+}
+
+/**
+ * What one finished trip adds to its cohort. Only counts and sums: no
+ * vehicle, no token, no time. Fuel is present only for a plausible trip.
+ */
+export interface CohortTripSample {
+  readonly distanceKm: number;
+  readonly avgSpeedKph: number | null;
+  readonly maxSpeedKph: number | null;
+  readonly fuelLitres: number | null;
+}
+
+/** What one committed diagnostic adds beyond the fault counts. */
+export interface CohortDiagnosticExtra {
+  /** Fault-only health score of this scan (0..100). */
+  readonly healthScore: number;
+  readonly healthBand: CohortHealthBand;
+  readonly status: CohortStatus;
+}
+
 export interface CohortStats {
   readonly cohortId: string;
   readonly vehicleCount: number;
@@ -45,16 +96,105 @@ export interface CohortStats {
   readonly codeFrequency: Readonly<Record<string, number>>;
   /** distribution of faults-per-scan. */
   readonly histogram: Readonly<Record<FaultBucket, number>>;
+
+  // ---- health + status (per scan) ----
+  /** scans that carried a health score (older scans did not). */
+  readonly healthCount: number;
+  readonly healthScoreSum: number;
+  readonly healthBands: Readonly<Record<CohortHealthBand, number>>;
+  readonly statusCounts: Readonly<Record<CohortStatus, number>>;
+
+  // ---- driving + fuel (per trip) ----
+  readonly tripCount: number;
+  readonly tripKmSum: number;
+  readonly avgSpeedSum: number;
+  readonly avgSpeedCount: number;
+  readonly maxSpeedSum: number;
+  readonly maxSpeedCount: number;
+  readonly fuelTripCount: number;
+  readonly fuelLitresSum: number;
+  readonly fuelKmSum: number;
+  readonly fuelHistogram: Readonly<Record<FuelBucket, number>>;
+
   readonly updatedAt: string;
 }
 
 export const EMPTY_HISTOGRAM: Record<FaultBucket, number> = {
   h0: 0, h1: 0, h2: 0, h3_5: 0, h6_10: 0, h11p: 0,
 };
+export const EMPTY_HEALTH_BANDS: Record<CohortHealthBand, number> = {
+  EXCELLENT: 0, GOOD: 0, NEEDS_ATTENTION: 0, CRITICAL: 0,
+};
+export const EMPTY_STATUS_COUNTS: Record<CohortStatus, number> = {
+  OK: 0, WARNING: 0, CRITICAL: 0,
+};
+export const EMPTY_FUEL_HISTOGRAM: Record<FuelBucket, number> = {
+  f0: 0, f1: 0, f2: 0, f3: 0, f4: 0, f5: 0,
+};
 
 /** Below these thresholds a comparison is refused, not fudged. */
 export const MIN_COHORT_VEHICLES = 5;
 export const MIN_COHORT_DIAGNOSTICS = 20;
+/** Fuel and driving comparisons need this many cohort trips. */
+export const MIN_COHORT_TRIPS = 20;
+/** A trip shorter than this says nothing about consumption. */
+export const MIN_FUEL_TRIP_KM = 2;
+/** L/100 km outside this range is a sensor error, not a car. */
+export const PLAUSIBLE_L_PER_100 = { min: 1, max: 60 } as const;
+
+/** better = good for the driver; for driving style the words are neutral. */
+export type PeerVerdict = 'BETTER' | 'SIMILAR' | 'WORSE';
+export type StyleVerdict = 'LOWER' | 'SIMILAR' | 'HIGHER';
+
+export interface HealthComparison {
+  readonly available: boolean;
+  readonly reasonAr: string | null;
+  /** average fault-only health over this car's recent scans. */
+  readonly vehicleAvgScore: number | null;
+  readonly cohortAvgScore: number | null;
+  readonly verdict: PeerVerdict | null;
+  /** approx % of peer scans with a worse health band than this car. */
+  readonly approxBetterThanPercent: number | null;
+  readonly summaryAr: string;
+}
+
+export interface StatusComparison {
+  readonly available: boolean;
+  readonly reasonAr: string | null;
+  /** share of scans (0..1) with a CRITICAL / WARNING worst status. */
+  readonly vehicleCriticalShare: number | null;
+  readonly cohortCriticalShare: number | null;
+  readonly vehicleWarningShare: number | null;
+  readonly cohortWarningShare: number | null;
+  readonly verdict: PeerVerdict | null;
+  readonly summaryAr: string;
+}
+
+export interface DrivingComparison {
+  readonly available: boolean;
+  readonly reasonAr: string | null;
+  readonly vehicleAvgSpeedKph: number | null;
+  readonly cohortAvgSpeedKph: number | null;
+  readonly vehicleMaxSpeedKph: number | null;
+  readonly cohortMaxSpeedKph: number | null;
+  readonly vehicleAvgTripKm: number | null;
+  readonly cohortAvgTripKm: number | null;
+  readonly verdict: StyleVerdict | null;
+  readonly summaryAr: string;
+}
+
+export interface FuelComparison {
+  readonly available: boolean;
+  readonly reasonAr: string | null;
+  readonly vehicleLPer100km: number | null;
+  readonly cohortLPer100km: number | null;
+  /** (vehicle - cohort) / cohort, e.g. 0.18 = 18 % thirstier. */
+  readonly differenceRatio: number | null;
+  readonly verdict: PeerVerdict | null;
+  /** approx % of peer trips that burned MORE fuel per 100 km. */
+  readonly approxBetterThanPercent: number | null;
+  readonly summaryAr: string;
+}
 
 export interface CohortComparison {
   readonly cohortId: string;
@@ -74,4 +214,15 @@ export interface CohortComparison {
   /** codes common across the cohort (model-typical, not this car's fault). */
   readonly commonCohortCodes: readonly string[];
   readonly summaryAr: string;
+  /**
+   * REQ-COHORT-010: the same peer comparison for health, status, driving
+   * and fuel. null when the whole cohort is below the minimum sample;
+   * otherwise each section carries its own available/reason.
+   */
+  readonly health: HealthComparison | null;
+  readonly status: StatusComparison | null;
+  readonly driving: DrivingComparison | null;
+  readonly fuel: FuelComparison | null;
+  /** One Arabic sentence over all sections; null when not available. */
+  readonly overallAr: string | null;
 }

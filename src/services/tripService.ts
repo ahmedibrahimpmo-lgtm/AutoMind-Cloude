@@ -11,8 +11,9 @@
 import { createHash } from 'node:crypto';
 
 import type { TripRecord, TripSubmission } from '../domain/trip';
-import type { TripRepository } from '../repositories/platform';
+import type { TripRepository, VehicleRepository } from '../repositories/platform';
 import { BadRequestError } from '../domain/errors';
+import { CohortService } from './cohortService';
 import type { SyncEngineService } from './syncEngineService';
 
 const DTC_PATTERN = /^[PCBU][0-3][0-9A-F]{3}$/;
@@ -26,6 +27,18 @@ function optionalNumber(v: unknown, field: string): number | null {
   if (v === null || v === undefined) return null;
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
     throw new BadRequestError(`"${field}" must be a non-negative number.`);
+  }
+  return v;
+}
+
+const FUEL_METHODS = new Set(['ecu_fuel_rate', 'mass_air_flow', 'manifold_pressure']);
+
+function optionalFuelMethod(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'string' || !FUEL_METHODS.has(v)) {
+    throw new BadRequestError(
+      '"fuelMethod" must be ecu_fuel_rate, mass_air_flow or manifold_pressure.',
+    );
   }
   return v;
 }
@@ -79,6 +92,8 @@ export function parseTripSubmission(body: unknown): TripSubmission {
     endOdometerKm: endOdo,
     maxSpeedKph: optionalNumber(body.maxSpeedKph, 'maxSpeedKph'),
     avgSpeedKph: optionalNumber(body.avgSpeedKph, 'avgSpeedKph'),
+    fuelUsedL: optionalNumber(body.fuelUsedL, 'fuelUsedL'),
+    fuelMethod: optionalFuelMethod(body.fuelMethod),
     dtcCodes,
   };
 }
@@ -87,6 +102,9 @@ export class TripService {
   constructor(
     private readonly repo: TripRepository,
     private readonly sync: SyncEngineService,
+    /** Both optional: without them trips are stored but not compared. */
+    private readonly cohorts?: CohortService,
+    private readonly vehicles?: VehicleRepository,
   ) {}
 
   tripIdFor(vehicleToken: string, clientTripId: string): string {
@@ -114,6 +132,10 @@ export class TripService {
     };
     await this.repo.saveTrip(trip);
 
+    // REQ-COHORT-011: feed the cohort once per NEW trip. Best-effort: the
+    // trip is already durable, a failed counter must never lose it.
+    await this.feedCohort(vehicleToken, trip);
+
     // Best-effort: a failed feed append must not lose the trip.
     try {
       await this.sync.record(vehicleToken, 'STATUS', {
@@ -127,6 +149,24 @@ export class TripService {
     }
 
     return { trip, duplicate: false };
+  }
+
+  private async feedCohort(vehicleToken: string, trip: TripRecord): Promise<void> {
+    if (!this.cohorts || !this.vehicles) return;
+    try {
+      const sample = CohortService.sampleFromTrip(trip);
+      if (!sample) return;
+      const tokenRecord = await this.vehicles.resolveVehicleToken(vehicleToken);
+      if (!tokenRecord || tokenRecord.revokedAt !== null) return;
+      const vehicle = await this.vehicles.getVehicle(tokenRecord.vehicleId);
+      if (!vehicle) return;
+      await this.cohorts.recordTrip(
+        this.cohorts.idFor(vehicle.make, vehicle.model, vehicle.year),
+        sample,
+      );
+    } catch (err) {
+      console.error('[trips] cohort update failed:', (err as Error).message);
+    }
   }
 
   async list(vehicleToken: string, limit: number): Promise<TripRecord[]> {

@@ -16,7 +16,17 @@ import type { OtaConfig } from '../domain/config';
 import type { ChangeEntry } from '../domain/sync';
 import type { TripRecord } from '../domain/trip';
 import type { ServiceRecord } from '../domain/maintenance';
-import { EMPTY_HISTOGRAM, type CohortStats, type FaultBucket } from '../domain/cohort';
+import {
+  EMPTY_FUEL_HISTOGRAM,
+  EMPTY_HEALTH_BANDS,
+  EMPTY_HISTOGRAM,
+  EMPTY_STATUS_COUNTS,
+  fuelBucketOf,
+  type CohortDiagnosticExtra,
+  type CohortStats,
+  type CohortTripSample,
+  type FaultBucket,
+} from '../domain/cohort';
 import type {
   Organization, Fleet, Membership, FleetVehicle,
 } from '../domain/organization';
@@ -374,6 +384,20 @@ export class FirestorePlatformRepository implements PlatformRepository {
       criticalCount: d.criticalCount ?? 0,
       codeFrequency: d.codeFrequency ?? {},
       histogram: { ...EMPTY_HISTOGRAM, ...(d.histogram ?? {}) },
+      healthCount: d.healthCount ?? 0,
+      healthScoreSum: d.healthScoreSum ?? 0,
+      healthBands: { ...EMPTY_HEALTH_BANDS, ...(d.healthBands ?? {}) },
+      statusCounts: { ...EMPTY_STATUS_COUNTS, ...(d.statusCounts ?? {}) },
+      tripCount: d.tripCount ?? 0,
+      tripKmSum: d.tripKmSum ?? 0,
+      avgSpeedSum: d.avgSpeedSum ?? 0,
+      avgSpeedCount: d.avgSpeedCount ?? 0,
+      maxSpeedSum: d.maxSpeedSum ?? 0,
+      maxSpeedCount: d.maxSpeedCount ?? 0,
+      fuelTripCount: d.fuelTripCount ?? 0,
+      fuelLitresSum: d.fuelLitresSum ?? 0,
+      fuelKmSum: d.fuelKmSum ?? 0,
+      fuelHistogram: { ...EMPTY_FUEL_HISTOGRAM, ...(d.fuelHistogram ?? {}) },
       updatedAt: d.updatedAt ?? new Date(0).toISOString(),
     };
   }
@@ -394,7 +418,9 @@ export class FirestorePlatformRepository implements PlatformRepository {
     codes: readonly string[],
     criticalCount: number,
     bucket: FaultBucket,
+    extra?: CohortDiagnosticExtra,
   ): Promise<void> {
+    const inc = admin.firestore.FieldValue.increment;
     const updates: Record<string, unknown> = {
       cohortId,
       diagnosticCount: admin.firestore.FieldValue.increment(1),
@@ -403,8 +429,43 @@ export class FirestorePlatformRepository implements PlatformRepository {
       updatedAt: new Date().toISOString(),
     };
     updates[`histogram.${bucket}`] = admin.firestore.FieldValue.increment(1);
+    if (extra) {
+      updates.healthCount = inc(1);
+      updates.healthScoreSum = inc(extra.healthScore);
+      updates[`healthBands.${extra.healthBand}`] = inc(1);
+      updates[`statusCounts.${extra.status}`] = inc(1);
+    }
     for (const code of new Set(codes)) {
       updates[`codeFrequency.${code}`] = admin.firestore.FieldValue.increment(1);
+    }
+    await this.cohortRef(cohortId).set(updates, { merge: true });
+  }
+
+  async recordCohortTrip(
+    cohortId: string,
+    sample: CohortTripSample,
+  ): Promise<void> {
+    const inc = admin.firestore.FieldValue.increment;
+    const updates: Record<string, unknown> = {
+      cohortId,
+      tripCount: inc(1),
+      tripKmSum: inc(sample.distanceKm),
+      updatedAt: new Date().toISOString(),
+    };
+    if (sample.avgSpeedKph !== null) {
+      updates.avgSpeedSum = inc(sample.avgSpeedKph);
+      updates.avgSpeedCount = inc(1);
+    }
+    if (sample.maxSpeedKph !== null) {
+      updates.maxSpeedSum = inc(sample.maxSpeedKph);
+      updates.maxSpeedCount = inc(1);
+    }
+    if (sample.fuelLitres !== null && sample.distanceKm > 0) {
+      updates.fuelTripCount = inc(1);
+      updates.fuelLitresSum = inc(sample.fuelLitres);
+      updates.fuelKmSum = inc(sample.distanceKm);
+      const bucket = fuelBucketOf((sample.fuelLitres / sample.distanceKm) * 100);
+      updates[`fuelHistogram.${bucket}`] = inc(1);
     }
     await this.cohortRef(cohortId).set(updates, { merge: true });
   }
