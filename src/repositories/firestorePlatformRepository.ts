@@ -428,16 +428,20 @@ export class FirestorePlatformRepository implements PlatformRepository {
       criticalCount: admin.firestore.FieldValue.increment(criticalCount),
       updatedAt: new Date().toISOString(),
     };
-    updates[`histogram.${bucket}`] = admin.firestore.FieldValue.increment(1);
+    // NESTED objects, never dotted keys: set(..., {merge:true}) takes a
+    // dotted key as one literal field name (only update() reads it as a
+    // path), which would silently create "histogram.h0" fields and leave
+    // the real histogram empty.
+    updates.histogram = { [bucket]: inc(1) };
     if (extra) {
       updates.healthCount = inc(1);
       updates.healthScoreSum = inc(extra.healthScore);
-      updates[`healthBands.${extra.healthBand}`] = inc(1);
-      updates[`statusCounts.${extra.status}`] = inc(1);
+      updates.healthBands = { [extra.healthBand]: inc(1) };
+      updates.statusCounts = { [extra.status]: inc(1) };
     }
-    for (const code of new Set(codes)) {
-      updates[`codeFrequency.${code}`] = admin.firestore.FieldValue.increment(1);
-    }
+    const codeFrequency: Record<string, unknown> = {};
+    for (const code of new Set(codes)) codeFrequency[code] = inc(1);
+    if (codes.length > 0) updates.codeFrequency = codeFrequency;
     await this.cohortRef(cohortId).set(updates, { merge: true });
   }
 
@@ -465,7 +469,7 @@ export class FirestorePlatformRepository implements PlatformRepository {
       updates.fuelLitresSum = inc(sample.fuelLitres);
       updates.fuelKmSum = inc(sample.distanceKm);
       const bucket = fuelBucketOf((sample.fuelLitres / sample.distanceKm) * 100);
-      updates[`fuelHistogram.${bucket}`] = inc(1);
+      updates.fuelHistogram = { [bucket]: inc(1) };
     }
     await this.cohortRef(cohortId).set(updates, { merge: true });
   }
