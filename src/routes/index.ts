@@ -6,6 +6,7 @@
  * Changing a field name here breaks the phone. Treat as frozen.
  */
 
+import { appCheckStats } from '../middleware/appCheck';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 
 import { parseAcpMessage } from '../protocol/acp';
@@ -140,6 +141,8 @@ export function buildRouter(deps: RouteDeps): Router {
           : KNOWLEDGE_BASE_SIZE,
         packs: deps.packSummary ? deps.packSummary().packs : [],
         uptimeSeconds: Math.floor(process.uptime()),
+        // REQ-SEC-003: evidence for switching App Check to enforce.
+        appCheck: appCheckStats,
       });
     }),
   );

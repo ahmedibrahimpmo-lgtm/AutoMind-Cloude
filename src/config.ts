@@ -5,6 +5,8 @@
  * Misconfiguration must crash at boot, never at request time.
  */
 
+import { parseAppCheckMode, type AppCheckMode } from './middleware/appCheck';
+
 export type StorageDriver = 'firestore' | 'memory';
 export type AuthMode = 'apikey' | 'firebase' | 'none';
 export type NotificationTransportKind = 'fcm' | 'console';
@@ -27,6 +29,8 @@ export interface AppConfig {
    * Default true; set LEGACY_APP_KEY=off once every phone has updated.
    */
   readonly legacyAppKey: boolean;
+  /** REQ-SEC-003: APP_CHECK = off | monitor (default) | enforce. */
+  readonly appCheck: AppCheckMode;
   readonly notificationTransport: NotificationTransportKind;
   readonly port: number;
   readonly ai: {
@@ -120,6 +124,7 @@ export function loadConfig(): AppConfig {
     adminApiKey,
     allowUnregisteredVehicleTokens,
     legacyAppKey,
+    appCheck: parseAppCheckMode(process.env.APP_CHECK),
     notificationTransport,
     port,
     ai: {

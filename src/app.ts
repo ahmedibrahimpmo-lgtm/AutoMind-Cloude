@@ -19,6 +19,7 @@ import cors from 'cors';
 
 import { loadConfig, type AppConfig } from './config';
 import { createAuthMiddleware, type IdTokenVerifier } from './middleware/auth';
+import { createAppCheckMiddleware, type AppCheckVerifier } from './middleware/appCheck';
 import { createPrincipalMiddleware } from './middleware/principal';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { buildRouter } from './routes';
@@ -205,6 +206,7 @@ function createCompletionPort(config: AppConfig): CompletionPort {
 export interface AppOverrides {
   readonly idTokens?: IdTokenVerifier;
   readonly claimable?: ClaimPolicy;
+  readonly appCheck?: AppCheckVerifier;
 }
 
 /**
@@ -412,6 +414,8 @@ export function createApp(
 
   // Everything below requires a credential and a resolved principal.
   app.use(createAuthMiddleware(config, dashboards, overrides.idTokens));
+  // REQ-SEC-003: genuine-app attestation for the phone's own identity.
+  app.use(createAppCheckMiddleware(config.appCheck, overrides.appCheck));
   app.use(createPrincipalMiddleware(config, users));
 
   // Throttling after principal resolution: per-uid, else per-IP.
