@@ -341,11 +341,31 @@ export class FirestorePlatformRepository implements PlatformRepository {
   }
   async createFleet(fleet: Fleet): Promise<void> {
     await this.orgRef(fleet.orgId).collection('fleets').doc(fleet.fleetId).set(fleet);
+    await this.db.collection('fleetIndex').doc(fleet.fleetId).set({ orgId: fleet.orgId });
   }
+  /**
+   * fleetId -> orgId through a top-level index doc: a plain document read.
+   * (A collection-group query here needs a Firestore index that is not
+   * created by default, so it failed with FAILED_PRECONDITION in
+   * production.) Fleets made before the index existed are found by
+   * walking the organizations once, then indexed.
+   */
   async getFleet(fleetId: string): Promise<Fleet | null> {
-    const s = await this.db.collectionGroup('fleets').where('fleetId', '==', fleetId).limit(1).get();
-    const doc = s.docs[0];
-    return doc ? (doc.data() as Fleet) : null;
+    const idx = await this.db.collection('fleetIndex').doc(fleetId).get();
+    const orgId = idx.exists ? (idx.data() as { orgId?: string }).orgId : undefined;
+    if (orgId) {
+      const f = await this.orgRef(orgId).collection('fleets').doc(fleetId).get();
+      return f.exists ? (f.data() as Fleet) : null;
+    }
+    const orgs = await this.db.collection('organizations').get();
+    for (const o of orgs.docs) {
+      const f = await o.ref.collection('fleets').doc(fleetId).get();
+      if (f.exists) {
+        await this.db.collection('fleetIndex').doc(fleetId).set({ orgId: o.id });
+        return f.data() as Fleet;
+      }
+    }
+    return null;
   }
   async listFleets(orgId: string): Promise<Fleet[]> {
     const s = await this.orgRef(orgId).collection('fleets').get();
