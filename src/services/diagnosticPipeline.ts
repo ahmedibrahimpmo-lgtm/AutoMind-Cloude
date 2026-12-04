@@ -111,16 +111,18 @@ export class DiagnosticPipeline implements DiagnosisRunner {
             // Fault-only health and status of THIS scan; maintenance is
             // excluded so every scan is scored on the same footing.
             const scan = this.scorer.compute(result.reports, [], null);
-            await this.cohorts.recordDiagnostic(
-              this.cohorts.idFor(vehicle.make, vehicle.model, vehicle.year),
-              msg.payload.dtcCodes,
-              criticalCount,
-              {
-                healthScore: scan.score,
-                healthBand: scan.band,
-                status: statusOfReports(result.reports),
-              },
-            );
+            for (const cohortId of this.cohorts.idsFor(vehicle)) {
+              await this.cohorts.recordDiagnostic(
+                cohortId,
+                msg.payload.dtcCodes,
+                criticalCount,
+                {
+                  healthScore: scan.score,
+                  healthBand: scan.band,
+                  status: statusOfReports(result.reports),
+                },
+              );
+            }
           }
         }
       } catch (err) {

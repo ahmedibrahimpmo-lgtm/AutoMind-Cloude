@@ -160,10 +160,9 @@ export class TripService {
       if (!tokenRecord || tokenRecord.revokedAt !== null) return;
       const vehicle = await this.vehicles.getVehicle(tokenRecord.vehicleId);
       if (!vehicle) return;
-      await this.cohorts.recordTrip(
-        this.cohorts.idFor(vehicle.make, vehicle.model, vehicle.year),
-        sample,
-      );
+      for (const cohortId of this.cohorts.idsFor(vehicle)) {
+        await this.cohorts.recordTrip(cohortId, sample);
+      }
     } catch (err) {
       console.error('[trips] cohort update failed:', (err as Error).message);
     }

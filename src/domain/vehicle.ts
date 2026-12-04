@@ -13,6 +13,28 @@
 
 import type { Severity, VehicleAnalytics } from './types';
 
+/**
+ * Fuel family the car's engine computer reports (OBD PID 51), reduced to
+ * what matters for comparing cars: a diesel Lancer must not be compared
+ * with a petrol one. 'bifuel' = factory or converted petrol/gas car.
+ */
+export type FuelFamily =
+  | 'petrol'
+  | 'diesel'
+  | 'hybrid'
+  | 'electric'
+  | 'lpg'
+  | 'cng'
+  | 'bifuel';
+
+export const FUEL_FAMILIES: readonly FuelFamily[] = [
+  'petrol', 'diesel', 'hybrid', 'electric', 'lpg', 'cng', 'bifuel',
+];
+
+export function isFuelFamily(v: unknown): v is FuelFamily {
+  return typeof v === 'string' && (FUEL_FAMILIES as readonly string[]).includes(v);
+}
+
 export interface VehicleRecord {
   readonly vehicleId: string;
   readonly ownerUid: string;
@@ -21,6 +43,8 @@ export interface VehicleRecord {
   readonly year: number;
   /** Raw VIN if the platform decoded one. Never decoded on the phone. */
   readonly vin: string | null;
+  /** Reported by the car itself; absent on records made before it existed. */
+  readonly fuelType?: FuelFamily | null;
   readonly createdAt: string;
 }
 
@@ -37,6 +61,7 @@ export interface VehicleRegistration {
   readonly model: string;
   readonly year: number;
   readonly vin?: string;
+  readonly fuelType?: FuelFamily;
 }
 
 export type VehicleOnlineState = 'ONLINE' | 'OFFLINE' | 'NEVER_CONNECTED';

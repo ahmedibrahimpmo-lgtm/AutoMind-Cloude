@@ -109,11 +109,7 @@ export function buildHealthRouter(deps: HealthRouteDeps): Router {
               .map((t) => CohortService.sampleFromTrip(t))
               .filter((x): x is NonNullable<typeof x> => x !== null),
           };
-          cohort = await deps.cohorts.compare(
-            deps.cohorts.idFor(vehicle.make, vehicle.model, vehicle.year),
-            analytics,
-            own,
-          );
+          cohort = await deps.cohorts.compareBest(vehicle, analytics, own);
         }
       } else {
         notesAr.push(

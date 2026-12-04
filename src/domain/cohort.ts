@@ -23,6 +23,21 @@ export function cohortIdOf(make: string, model: string, year: number): string {
   return `${norm(make)}|${norm(model)}|${year}`;
 }
 
+/**
+ * The finer group: same model AND same fuel family. A car is counted in
+ * both its model cohort and (when its fuel family is known) this one, so
+ * comparison can use the like-for-like group once it is big enough and
+ * fall back to the whole model until then — no group is ever split.
+ */
+export function fuelCohortIdOf(
+  make: string,
+  model: string,
+  year: number,
+  fuel: string,
+): string {
+  return `${cohortIdOf(make, model, year)}|${fuel}`;
+}
+
 /** Histogram buckets over faults found in ONE scan. */
 export type FaultBucket = 'h0' | 'h1' | 'h2' | 'h3_5' | 'h6_10' | 'h11p';
 
@@ -225,4 +240,11 @@ export interface CohortComparison {
   readonly fuel: FuelComparison | null;
   /** One Arabic sentence over all sections; null when not available. */
   readonly overallAr: string | null;
+  /**
+   * Which group the car was compared with: 'fuel' = same model AND same
+   * fuel family; 'model' = every car of the model (fuel unknown, or the
+   * fuel group still too small). Set by the caller that picks the group.
+   */
+  readonly scope?: 'fuel' | 'model';
+  readonly fuelType?: string | null;
 }

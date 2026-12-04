@@ -10,10 +10,11 @@ import { randomUUID } from 'node:crypto';
 
 import type { Principal } from '../domain/principal';
 import { isPrivileged } from '../domain/principal';
-import type {
-  VehicleRecord,
-  VehicleRegistration,
-  VehicleTokenRecord,
+import {
+  isFuelFamily,
+  type VehicleRecord,
+  type VehicleRegistration,
+  type VehicleTokenRecord,
 } from '../domain/vehicle';
 import type { VehicleRepository } from '../repositories/platform';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../domain/errors';
@@ -52,6 +53,11 @@ export class VehicleService {
     ) {
       throw new BadRequestError(`year must be between 1950 and ${currentYear + 1}.`);
     }
+    if (reg.fuelType !== undefined && !isFuelFamily(reg.fuelType)) {
+      throw new BadRequestError(
+        'fuelType must be petrol, diesel, hybrid, electric, lpg, cng or bifuel.',
+      );
+    }
     if (reg.vin !== undefined && !VIN_PATTERN.test(reg.vin.toUpperCase())) {
       throw new BadRequestError(
         'vin must be 17 chars, excluding I, O and Q.',
@@ -72,8 +78,16 @@ export class VehicleService {
     // so registration can be retried freely.
     if (reg.vin) {
       const vin = reg.vin.toUpperCase();
-      const existing = await this.repo.findVehicleByOwnerAndVin(ownerUid, vin);
+      let existing = await this.repo.findVehicleByOwnerAndVin(ownerUid, vin);
       if (existing) {
+        // The fuel family is learned from the car, possibly after it was
+        // first registered: fill it in once (never overwrite), and count
+        // the car in its like-for-like cohort from then on.
+        if (reg.fuelType && !existing.fuelType) {
+          existing = { ...existing, fuelType: reg.fuelType };
+          await this.repo.createVehicle(existing);
+          await this.joinCohorts(existing, true);
+        }
         const live = (await this.repo.listVehicleTokens(existing.vehicleId))
           .filter((t) => t.revokedAt === null)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
@@ -91,6 +105,7 @@ export class VehicleService {
       model: reg.model.trim(),
       year: reg.year,
       vin: reg.vin ? reg.vin.toUpperCase() : null,
+      fuelType: reg.fuelType ?? null,
       createdAt: new Date().toISOString(),
     };
 
@@ -100,19 +115,26 @@ export class VehicleService {
       ownerUid,
     );
 
-    // Best-effort cohort membership; a failed counter never blocks
-    // registration.
-    if (this.cohorts) {
+    await this.joinCohorts(vehicle, false);
+
+    return { vehicle, token, created: true };
+  }
+
+  /**
+   * Best-effort cohort membership; a failed counter never blocks
+   * registration. [fuelOnly] = the car is already in its model cohort and
+   * has just learned its fuel family.
+   */
+  private async joinCohorts(vehicle: VehicleRecord, fuelOnly: boolean): Promise<void> {
+    if (!this.cohorts) return;
+    const ids = this.cohorts.idsFor(vehicle);
+    for (const id of fuelOnly ? ids.slice(1) : ids) {
       try {
-        await this.cohorts.registerVehicle(
-          this.cohorts.idFor(vehicle.make, vehicle.model, vehicle.year),
-        );
+        await this.cohorts.registerVehicle(id);
       } catch (err) {
         console.error('[vehicles] cohort join failed:', (err as Error).message);
       }
     }
-
-    return { vehicle, token, created: true };
   }
 
   async listMine(ownerUid: string): Promise<VehicleRecord[]> {

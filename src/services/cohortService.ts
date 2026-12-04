@@ -10,6 +10,7 @@
 import {
   bucketOf,
   cohortIdOf,
+  fuelCohortIdOf,
   FUEL_BUCKET_ORDER,
   fuelBucketOf,
   HEALTH_BAND_ORDER,
@@ -94,6 +95,50 @@ export class CohortService {
 
   idFor(make: string, model: string, year: number): string {
     return cohortIdOf(make, model, year);
+  }
+
+  /** Every cohort the car counts in: its model, plus model+fuel if known. */
+  idsFor(v: {
+    readonly make: string;
+    readonly model: string;
+    readonly year: number;
+    readonly fuelType?: string | null;
+  }): string[] {
+    const base = cohortIdOf(v.make, v.model, v.year);
+    return v.fuelType
+      ? [base, fuelCohortIdOf(v.make, v.model, v.year, v.fuelType)]
+      : [base];
+  }
+
+  /**
+   * Compares with the like-for-like group (same fuel) when it is big
+   * enough, otherwise with the whole model. Says which one it used.
+   */
+  async compareBest(
+    v: {
+      readonly make: string;
+      readonly model: string;
+      readonly year: number;
+      readonly fuelType?: string | null;
+    },
+    analytics: VehicleAnalytics,
+    own?: OwnCohortData,
+  ): Promise<CohortComparison> {
+    const fuel = v.fuelType ?? null;
+    if (fuel) {
+      const fine = await this.compare(
+        fuelCohortIdOf(v.make, v.model, v.year, fuel),
+        analytics,
+        own,
+      );
+      if (fine.available) return { ...fine, scope: 'fuel', fuelType: fuel };
+    }
+    const base = await this.compare(
+      cohortIdOf(v.make, v.model, v.year),
+      analytics,
+      own,
+    );
+    return { ...base, scope: 'model', fuelType: fuel };
   }
 
   async registerVehicle(cohortId: string): Promise<void> {

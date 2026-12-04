@@ -155,6 +155,9 @@ export function buildPlatformRouter(deps: PlatformRouteDeps): Router {
         model: requireString(body, 'model'),
         year: yearRaw,
         ...(typeof body.vin === 'string' ? { vin: body.vin } : {}),
+        ...(body.fuelType !== undefined && body.fuelType !== null
+          ? { fuelType: body.fuelType as VehicleRegistration['fuelType'] }
+          : {}),
       };
 
       await deps.users.ensureUser(p.uid);
