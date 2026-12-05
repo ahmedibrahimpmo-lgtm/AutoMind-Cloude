@@ -40,6 +40,8 @@ import {
   type LiveReadings,
 } from '../services/dailyScoreService';
 import type { ImprovementService } from '../services/improvementService';
+import { HighlightsService } from '../services/highlightsService';
+import type { Highlight } from '../domain/reading';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -75,10 +77,51 @@ export interface HealthRouteDeps {
   readonly advisor: DriverAdvisorService;
   readonly daily: DailyScoreService;
   readonly improvements: ImprovementService;
+  /** REQ-HIGHLIGHT-002; defaults to the standard rules. */
+  readonly highlights?: HighlightsService;
 }
 
 export function buildHealthRouter(deps: HealthRouteDeps): Router {
   const r = Router();
+  const highlighter = deps.highlights ?? new HighlightsService();
+
+  /**
+   * REQ-HIGHLIGHT-001: keeps this check (live readings + score) and finds
+   * the trends over the last 30 days. Best-effort: a storage hiccup never
+   * costs the driver the day's scores.
+   */
+  async function recordAndHighlight(
+    token: string,
+    live: LiveReadings,
+    healthScore: number | null,
+    trips: readonly TripRecord[],
+  ): Promise<Highlight[]> {
+    const now = Date.now();
+    try {
+      await deps.platform.saveReading({
+        readingId: `${token}-${Math.floor(now / 600_000)}`,
+        vehicleToken: token,
+        at: new Date(now).toISOString(),
+        batteryVolts: live.batteryVolts,
+        restVolts: live.restVolts,
+        rpm: live.rpm,
+        coolantC: live.coolantC,
+        healthScore,
+      });
+    } catch {
+      // keep going: the highlights below still use the stored history
+    }
+    try {
+      const readings = await deps.platform.listReadings(
+        token,
+        new Date(now - 30 * 86_400_000).toISOString(),
+        300,
+      );
+      return highlighter.build({ readings, trips, now });
+    } catch {
+      return [];
+    }
+  }
 
   /** Everything the platform knows about one car, scored. */
   async function assemble(req: Request, token: string, currentKm: number | null) {
@@ -227,9 +270,17 @@ export function buildHealthRouter(deps: HealthRouteDeps): Router {
         top ? { ar: top.titleAr, en: top.titleEn, eg: top.titleEg } : null,
       );
 
+      const highlights = await recordAndHighlight(
+        token,
+        live,
+        a.score.score,
+        a.recentTrips,
+      );
+
       res.json({
         ...a.view,
         today: {
+          highlights,
           verdict,
           health: {
             score: a.score.score,

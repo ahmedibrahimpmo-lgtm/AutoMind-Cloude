@@ -93,6 +93,7 @@ import { HealthScoreService } from './services/healthScoreService';
 import { DriverAdvisorService } from './services/driverAdvisorService';
 import { buildHealthRouter } from './routes/health';
 import { DailyScoreService } from './services/dailyScoreService';
+import { HighlightsService } from './services/highlightsService';
 import { ImprovementService } from './services/improvementService';
 import { OrganizationService } from './services/organizationService';
 import { FleetHealthService } from './services/fleetHealthService';
@@ -443,6 +444,7 @@ export function createApp(
       advisor,
       daily: new DailyScoreService(),
       improvements: new ImprovementService(),
+      highlights: new HighlightsService(),
     }),
   );
   app.use(buildOrgDashboardRouter({ dashboards, drivers }));

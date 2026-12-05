@@ -13,7 +13,7 @@
     "start": "node dist/server.js",
     "serve": "npm run build && firebase emulators:start --only functions",
     "deploy": "npm run build && firebase deploy --only functions",
-    "test": "npm run build && node --test dist/platform.test.js dist/packs.test.js dist/ecosystem.test.js dist/organizations.test.js dist/observations.test.js dist/vin.test.js dist/cohortPeers.test.js dist/firestoreCohort.test.js dist/vehicleRegistration.test.js dist/fuelCohort.test.js dist/orgDashboard.test.js dist/drivers.test.js dist/improvement.test.js dist/security.test.js",
+    "test": "npm run build && node --test dist/platform.test.js dist/packs.test.js dist/ecosystem.test.js dist/organizations.test.js dist/observations.test.js dist/vin.test.js dist/cohortPeers.test.js dist/firestoreCohort.test.js dist/vehicleRegistration.test.js dist/fuelCohort.test.js dist/orgDashboard.test.js dist/drivers.test.js dist/improvement.test.js dist/security.test.js dist/highlights.test.js",
     "copy-data": "node scripts/copy-data.js",
     "dev:ts": "ts-node src/server.ts",
     "postinstall": "npm run build"

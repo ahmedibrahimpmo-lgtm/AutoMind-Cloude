@@ -26,6 +26,7 @@ import type { NotificationRecord } from '../domain/notification';
 import type { OtaConfig } from '../domain/config';
 import type { ChangeEntry } from '../domain/sync';
 import type { TripRecord } from '../domain/trip';
+import type { ReadingRecord } from '../domain/reading';
 import type { ServiceRecord } from '../domain/maintenance';
 import type {
   CohortDiagnosticExtra,
@@ -108,6 +109,14 @@ export interface TripRepository {
   saveTrip(trip: TripRecord): Promise<void>;
   getTrip(vehicleToken: string, tripId: string): Promise<TripRecord | null>;
   listTrips(vehicleToken: string, limit: number): Promise<TripRecord[]>;
+}
+
+/** REQ-HIGHLIGHT-001: the checks behind the Highlights. */
+export interface ReadingRepository {
+  /** set() by readingId: a repeat within the same window overwrites. */
+  saveReading(reading: ReadingRecord): Promise<void>;
+  /** Newest first, at or after [sinceIso], at most [limit]. */
+  listReadings(vehicleToken: string, sinceIso: string, limit: number): Promise<ReadingRecord[]>;
 }
 
 export interface MaintenanceRepository {
@@ -205,6 +214,7 @@ export interface PlatformRepository
     NotificationRepository,
     ConfigRepository,
     TripRepository,
+    ReadingRepository,
     MaintenanceRepository,
     CohortRepository,
     OrganizationRepository,

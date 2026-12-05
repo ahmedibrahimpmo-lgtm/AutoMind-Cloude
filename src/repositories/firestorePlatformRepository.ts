@@ -15,6 +15,7 @@ import type { NotificationRecord } from '../domain/notification';
 import type { OtaConfig } from '../domain/config';
 import type { ChangeEntry } from '../domain/sync';
 import type { TripRecord } from '../domain/trip';
+import type { ReadingRecord } from '../domain/reading';
 import type { ServiceRecord } from '../domain/maintenance';
 import {
   EMPTY_FUEL_HISTOGRAM,
@@ -300,6 +301,30 @@ export class FirestorePlatformRepository implements PlatformRepository {
       .limit(limit)
       .get();
     return snap.docs.map((d) => d.data() as TripRecord);
+  }
+
+  // ---------------- Readings (REQ-HIGHLIGHT-001) ----------------
+  // Layout: vehicles/{token}/readings/{readingId}
+
+  async saveReading(reading: ReadingRecord): Promise<void> {
+    await this.stateRef(reading.vehicleToken)
+      .collection('readings')
+      .doc(reading.readingId)
+      .set(reading);
+  }
+
+  async listReadings(
+    vehicleToken: string,
+    sinceIso: string,
+    limit: number,
+  ): Promise<ReadingRecord[]> {
+    const snap = await this.stateRef(vehicleToken)
+      .collection('readings')
+      .where('at', '>=', sinceIso)
+      .orderBy('at', 'desc')
+      .limit(limit)
+      .get();
+    return snap.docs.map((d) => d.data() as ReadingRecord);
   }
 
   // ---------------- Maintenance (REQ-MAINT-002) ----------------

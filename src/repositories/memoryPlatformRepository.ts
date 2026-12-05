@@ -13,6 +13,7 @@ import type { NotificationRecord } from '../domain/notification';
 import type { OtaConfig } from '../domain/config';
 import type { ChangeEntry } from '../domain/sync';
 import type { TripRecord } from '../domain/trip';
+import type { ReadingRecord } from '../domain/reading';
 import type { ServiceRecord } from '../domain/maintenance';
 import {
   EMPTY_FUEL_HISTOGRAM,
@@ -257,6 +258,30 @@ export class MemoryPlatformRepository implements PlatformRepository {
   async listTrips(vehicleToken: string, limit: number): Promise<TripRecord[]> {
     const all = Array.from(this.trips.get(vehicleToken)?.values() ?? []);
     all.sort((a, b) => b.endedAt.localeCompare(a.endedAt));
+    return all.slice(0, limit);
+  }
+
+  // ---------------- Readings (REQ-HIGHLIGHT-001) ----------------
+
+  private readonly readings = new Map<string, Map<string, ReadingRecord>>();
+
+  async saveReading(reading: ReadingRecord): Promise<void> {
+    let bucket = this.readings.get(reading.vehicleToken);
+    if (!bucket) {
+      bucket = new Map();
+      this.readings.set(reading.vehicleToken, bucket);
+    }
+    bucket.set(reading.readingId, reading);
+  }
+
+  async listReadings(
+    vehicleToken: string,
+    sinceIso: string,
+    limit: number,
+  ): Promise<ReadingRecord[]> {
+    const all = Array.from(this.readings.get(vehicleToken)?.values() ?? [])
+      .filter((r) => r.at >= sinceIso);
+    all.sort((a, b) => b.at.localeCompare(a.at));
     return all.slice(0, limit);
   }
 
